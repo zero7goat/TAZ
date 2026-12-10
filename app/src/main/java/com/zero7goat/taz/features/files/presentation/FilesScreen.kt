@@ -85,6 +85,7 @@ import com.zero7goat.taz.core.ui.FolderDialogs
 import com.zero7goat.taz.core.ui.FolderPickerSheet
 import com.zero7goat.taz.core.ui.LocalSnackbar
 import com.zero7goat.taz.core.ui.PageOptionsSheet
+import com.zero7goat.taz.core.ui.PageContent
 import com.zero7goat.taz.core.ui.PageRow
 import com.zero7goat.taz.core.ui.PageSearchBar
 import com.zero7goat.taz.core.ui.PageSpacing
@@ -102,7 +103,7 @@ import com.zero7goat.taz.core.ui.SheetSwitch
 import com.zero7goat.taz.core.ui.TagChipLine
 import com.zero7goat.taz.core.ui.TazFab
 import com.zero7goat.taz.core.ui.TazIcons
-import com.zero7goat.taz.core.ui.folderCards
+import com.zero7goat.taz.core.ui.folderStrip
 import com.zero7goat.taz.core.ui.folderPathLabel
 import com.zero7goat.taz.core.ui.gridLabel
 import com.zero7goat.taz.core.ui.keepVisible
@@ -137,7 +138,8 @@ fun FilesScreen(
     val snackbar = LocalSnackbar.current
     val latestOnMessage by rememberUpdatedState(onMessage)
     val viewPrefs = remember(context) { ViewPrefs(context.applicationContext) }
-    val options by viewPrefs.options(ListPage.FILES).collectAsStateWithLifecycle(ViewOptions())
+    val optionsFlow = remember(viewPrefs) { viewPrefs.options(ListPage.FILES) }
+    val options by optionsFlow.collectAsStateWithLifecycle(viewPrefs.lastKnown(ListPage.FILES))
 
     // The saved sort order is applied to the list as soon as it is read.
     LaunchedEffect(options.sort) {
@@ -220,6 +222,7 @@ fun FilesScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             PageTopBar(
                 title = "Files",
+                subtitle = state.itemsByFolder.values.sum().takeIf { it > 0 }?.let { if (it == 1) "1 file" else "$it files" },
                 path = if (state.isBrowsing) state.path else emptyList(),
                 onNavigate = openFolder,
                 menu = emptyList(),
@@ -258,11 +261,10 @@ fun FilesScreen(
             }
             Spacer(Modifier.height(4.dp))
 
-            AnimatedContent(
+            PageContent(
                 targetState = Triple(state.isLoading, state.currentFolder?.id, state.isBrowsing),
                 modifier = Modifier.weight(1f),
-                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) },
-                label = "files-content"
+                resetKey = state.currentFolder?.id
             ) { (loading, _, _) ->
                 when {
                     loading -> Box(Modifier.fillMaxSize())
@@ -488,11 +490,10 @@ private fun FilesContent(
         verticalArrangement = Arrangement.spacedBy(if (grid) PageSpacing.gap else 2.dp)
     ) {
         if (state.folders.isNotEmpty()) {
-            gridLabel("label-folders", "Folders")
-            folderCards(
+            folderStrip(
                 folders = state.folders,
                 enabled = !selecting,
-                summary = { FolderTree.summary(state.allFolders, it.id, state.itemsByFolder, "file") },
+                count = { FolderTree.entryCount(state.allFolders, it.id, state.itemsByFolder) },
                 actions = folderActions
             )
             if (state.files.isNotEmpty()) gridLabel("label-files", "Files")

@@ -472,8 +472,9 @@ private fun ContentFrame(content: @Composable () -> Unit) {
 @Composable
 private fun TazBottomBar(current: Route, onSelect: (Route) -> Unit) {
     Column {
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
         NavigationBar(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = MaterialTheme.colorScheme.surface,
             tonalElevation = 0.dp
         ) {
             destinations.forEach { destination ->

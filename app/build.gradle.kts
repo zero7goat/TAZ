@@ -42,8 +42,9 @@ android {
     buildTypes {
         release {
             signingConfigs.findByName("release")?.let { signingConfig = it }
+            // R8 shrinks and optimises the release build. Without it Compose runs unoptimised and scrolls slower.
             optimization {
-                enable = false
+                enable = true
             }
         }
     }

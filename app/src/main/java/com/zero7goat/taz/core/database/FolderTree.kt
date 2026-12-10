@@ -34,6 +34,10 @@ object FolderTree {
      * "2 folders · 5 notes", "1 login", or "Empty". [itemsByFolder] counts the items directly in
      * each folder; [itemNoun] is singular ("note"), made plural with an "s".
      */
+    /** How many entries [folderId] shows when opened: its subfolders plus the items directly in it. */
+    fun entryCount(folders: List<FolderEntity>, folderId: String, itemsByFolder: Map<String?, Int>): Int =
+        folders.count { it.parentId == folderId } + (itemsByFolder[folderId] ?: 0)
+
     fun summary(folders: List<FolderEntity>, folderId: String, itemsByFolder: Map<String?, Int>, itemNoun: String): String {
         val subfolders = folders.count { it.parentId == folderId }
         val items = itemsByFolder[folderId] ?: 0

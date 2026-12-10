@@ -77,6 +77,7 @@ import com.zero7goat.taz.core.ui.FolderPickerSheet
 import com.zero7goat.taz.core.ui.LocalSnackbar
 import com.zero7goat.taz.core.ui.NewButton
 import com.zero7goat.taz.core.ui.PageOptionsSheet
+import com.zero7goat.taz.core.ui.PageContent
 import com.zero7goat.taz.core.ui.PageRow
 import com.zero7goat.taz.core.ui.PageSearchBar
 import com.zero7goat.taz.core.ui.PageSpacing
@@ -94,7 +95,9 @@ import com.zero7goat.taz.core.ui.SheetLayoutChoice
 import com.zero7goat.taz.core.ui.SheetSwitch
 import com.zero7goat.taz.core.ui.TagChipLine
 import com.zero7goat.taz.core.ui.TazIcons
-import com.zero7goat.taz.core.ui.folderCards
+import com.zero7goat.taz.core.ui.folderStrip
+import com.zero7goat.taz.core.ui.ListDates
+import com.zero7goat.taz.core.ui.RowMeta
 import com.zero7goat.taz.core.ui.folderPathLabel
 import com.zero7goat.taz.core.ui.gridLabel
 import com.zero7goat.taz.core.ui.keepVisible
@@ -118,7 +121,8 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier) {
     val viewModel: NotesViewModel = viewModel(factory = NotesViewModel.factory(appContext))
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val viewPrefs = remember(appContext) { ViewPrefs(appContext) }
-    val options by viewPrefs.options(ListPage.NOTES).collectAsStateWithLifecycle(ViewOptions())
+    val optionsFlow = remember(viewPrefs) { viewPrefs.options(ListPage.NOTES) }
+    val options by optionsFlow.collectAsStateWithLifecycle(viewPrefs.lastKnown(ListPage.NOTES))
     val sort = ItemSort.fromKey(options.sort, ItemSort.RECENT)
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbar.current
@@ -163,6 +167,7 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier) {
         Column(modifier = Modifier.fillMaxSize()) {
             PageTopBar(
                 title = "Notes",
+                subtitle = state.itemsByFolder.values.sum().takeIf { it > 0 }?.let { countLabel(it, "note") },
                 path = if (state.isBrowsing) state.path else emptyList(),
                 onNavigate = openFolder,
                 menu = emptyList(),
@@ -184,12 +189,10 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier) {
             )
             Spacer(Modifier.height(4.dp))
 
-            AnimatedContent(
+            PageContent(
                 targetState = ContentKey(state.isLoading, state.currentFolder?.id, state.isBrowsing),
                 modifier = Modifier.weight(1f),
-                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) },
-                contentKey = { it },
-                label = "notes-content"
+                resetKey = state.currentFolder?.id
             ) { key ->
                 when {
                     key.loading -> Box(Modifier.fillMaxSize())
@@ -218,6 +221,7 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier) {
                     else -> NotesContent(
                         state = state,
                         notes = notes,
+                        groupByDate = sort == ItemSort.RECENT,
                         options = options,
                         selection = selection,
                         onOpenNote = onOpenNote,
@@ -347,6 +351,7 @@ internal fun countLabel(count: Int, noun: String) = if (count == 1) "1 $noun" el
 private fun NotesContent(
     state: NotesUiState,
     notes: List<NoteEntity>,
+    groupByDate: Boolean,
     options: ViewOptions,
     selection: Set<String>,
     onOpenNote: (String) -> Unit,
@@ -357,6 +362,7 @@ private fun NotesContent(
     val others = notes.filterNot { it.isPinned }
     val selecting = selection.isNotEmpty()
     val grid = options.grid
+    val now = remember(notes) { System.currentTimeMillis() }
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp),
@@ -366,19 +372,26 @@ private fun NotesContent(
         verticalArrangement = Arrangement.spacedBy(if (grid) PageSpacing.gap else 2.dp)
     ) {
         if (state.folders.isNotEmpty()) {
-            gridLabel("label-folders", "Folders")
-            folderCards(
+            folderStrip(
                 folders = state.folders,
                 enabled = !selecting,
-                summary = { FolderTree.summary(state.allFolders, it.id, state.itemsByFolder, "note") },
+                count = { FolderTree.entryCount(state.allFolders, it.id, state.itemsByFolder) },
                 actions = folderActions
             )
         }
-        val sections = listOf("Pinned" to pinned, (if (pinned.isEmpty()) "Notes" else "Others") to others)
+        // Newest first: group by day ("Today", "Yesterday"...). Other orders keep one list.
+        val sections = buildList {
+            add("Pinned" to pinned)
+            if (groupByDate) {
+                others.groupBy { ListDates.section(it.updatedAt, now) }.forEach { add(it.key to it.value) }
+            } else {
+                add((if (pinned.isEmpty()) "Notes" else "Others") to others)
+            }
+        }
         sections.forEach { (label, list) ->
             if (list.isEmpty()) return@forEach
-            if (pinned.isNotEmpty() || state.folders.isNotEmpty()) gridLabel("label-$label", label)
-            noteItems(list, grid, state, options.showTags, selection, selecting, onOpenNote, onToggle)
+            if (groupByDate || pinned.isNotEmpty() || state.folders.isNotEmpty()) gridLabel("label-$label", label)
+            noteItems(list, grid, state, options.showTags, selection, selecting, now, onOpenNote, onToggle)
         }
     }
 }
@@ -390,6 +403,7 @@ private fun LazyGridScope.noteItems(
     showTags: Boolean,
     selection: Set<String>,
     selecting: Boolean,
+    now: Long,
     onOpenNote: (String) -> Unit,
     onToggle: (String) -> Unit
 ) {
@@ -403,7 +417,7 @@ private fun LazyGridScope.noteItems(
         if (grid) {
             NoteCard(note, state, showTags, selected, selecting, { onOpenNote(note.id) }, { onToggle(note.id) })
         } else {
-            NoteRow(note, state, showTags, selected, selecting, { onOpenNote(note.id) }, { onToggle(note.id) })
+            NoteRow(note, state, showTags, selected, selecting, now, { onOpenNote(note.id) }, { onToggle(note.id) })
         }
     }
 }
@@ -415,6 +429,7 @@ private fun LazyGridItemScope.NoteRow(
     showTags: Boolean,
     selected: Boolean,
     selecting: Boolean,
+    now: Long,
     onOpen: () -> Unit,
     onToggle: () -> Unit
 ) {
@@ -427,10 +442,9 @@ private fun LazyGridItemScope.NoteRow(
         selecting = selecting,
         onOpen = onOpen,
         onToggle = onToggle,
-        tint = noteTint(note.colorIndex),
         leading = {
             if (accent != null) {
-                RowBadge(container = accent.copy(alpha = 0.28f), content = MaterialTheme.colorScheme.onSurface, icon = TazIcons.Notes)
+                RowBadge(container = accent.copy(alpha = 0.32f), content = MaterialTheme.colorScheme.onSurface, icon = TazIcons.Notes)
             } else {
                 RowBadge(container = MaterialTheme.colorScheme.surfaceContainerHigh, content = MaterialTheme.colorScheme.onSurfaceVariant, icon = TazIcons.Notes)
             }
@@ -463,6 +477,7 @@ private fun LazyGridItemScope.NoteRow(
         }
         if (note.isPinned) RowStatusIcon(TazIcons.PinFilled, "Pinned")
         if (note.isFavorite) RowStatusIcon(TazIcons.StarFilled, "Favorite")
+        if (!selecting) RowMeta(ListDates.short(note.updatedAt, now), Modifier.align(Alignment.Top).padding(top = 2.dp))
     }
 }
 

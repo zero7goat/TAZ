@@ -57,6 +57,7 @@ import com.zero7goat.taz.core.ui.LocalSnackbar
 import com.zero7goat.taz.core.ui.NewButton
 import com.zero7goat.taz.core.ui.PageMenuItem
 import com.zero7goat.taz.core.ui.PageOptionsSheet
+import com.zero7goat.taz.core.ui.PageContent
 import com.zero7goat.taz.core.ui.PageRow
 import com.zero7goat.taz.core.ui.PageSearchBar
 import com.zero7goat.taz.core.ui.PageSpacing
@@ -73,7 +74,7 @@ import com.zero7goat.taz.core.ui.SheetSwitch
 import com.zero7goat.taz.core.ui.TagChipLine
 import com.zero7goat.taz.core.ui.TazIcons
 import com.zero7goat.taz.core.ui.badgeColors
-import com.zero7goat.taz.core.ui.folderCards
+import com.zero7goat.taz.core.ui.folderStrip
 import com.zero7goat.taz.core.ui.folderPathLabel
 import com.zero7goat.taz.core.ui.gridLabel
 import com.zero7goat.taz.core.ui.keepVisible
@@ -102,7 +103,8 @@ fun PasswordsScreen(
     val viewModel: PasswordsViewModel = viewModel(factory = PasswordsViewModel.factory(appContext))
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val viewPrefs = remember(appContext) { ViewPrefs(appContext) }
-    val options by viewPrefs.options(ListPage.PASSWORDS).collectAsStateWithLifecycle(ViewOptions())
+    val optionsFlow = remember(viewPrefs) { viewPrefs.options(ListPage.PASSWORDS) }
+    val options by optionsFlow.collectAsStateWithLifecycle(viewPrefs.lastKnown(ListPage.PASSWORDS))
     val sort = ItemSort.fromKey(options.sort, ItemSort.NAME)
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbar.current
@@ -149,6 +151,7 @@ fun PasswordsScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             PageTopBar(
                 title = "Passwords",
+                subtitle = state.itemsByFolder.values.sum().takeIf { it > 0 }?.let { if (it == 1) "1 item" else "$it items" },
                 path = if (state.isBrowsing) state.path else emptyList(),
                 onNavigate = openFolder,
                 menu = listOf(
@@ -177,11 +180,10 @@ fun PasswordsScreen(
             )
             Spacer(Modifier.height(4.dp))
 
-            AnimatedContent(
+            PageContent(
                 targetState = Triple(state.isLoading, state.currentFolder?.id, state.isBrowsing),
                 modifier = Modifier.weight(1f),
-                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) },
-                label = "passwords-content"
+                resetKey = state.currentFolder?.id
             ) { (loading, _, _) ->
                 when {
                     loading -> Box(Modifier.fillMaxSize())
@@ -215,11 +217,10 @@ fun PasswordsScreen(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         if (state.folders.isNotEmpty()) {
-                            gridLabel("label-folders", "Folders")
-                            folderCards(
+                            folderStrip(
                                 folders = state.folders,
                                 enabled = !selecting,
-                                summary = { FolderTree.summary(state.allFolders, it.id, state.itemsByFolder, "login") },
+                                count = { FolderTree.entryCount(state.allFolders, it.id, state.itemsByFolder) },
                                 actions = FolderActions(
                                     onOpen = { openFolder(it.id) },
                                     onNewSubfolder = { folderDialog = FolderDialog.Create(it.id) },
@@ -242,7 +243,8 @@ fun PasswordsScreen(
                                     if (category.key == Categories.LOGIN.key) {
                                         RowBadge(container, content, text = item.serviceName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?")
                                     } else {
-                                        RowBadge(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurfaceVariant, icon = category.icon.vector())
+                                        val (iconContainer, iconContent) = badgeColors(category.key)
+                                        RowBadge(iconContainer, iconContent, icon = category.icon.vector())
                                     }
                                 }
                             ) {

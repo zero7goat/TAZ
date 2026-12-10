@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 
 // DO NOT RENAME: the 2.1 view options live in filesDir/datastore/taz_view.preferences_pb.
 private val Context.viewPreferences: DataStore<Preferences> by preferencesDataStore(name = "taz_view")
@@ -45,6 +46,9 @@ data class ViewOptions(
 class ViewPrefs(context: Context) {
     private val store = context.applicationContext.viewPreferences
 
+    /** The last options read for [page] in this process, so a page redraws in its own layout at once. */
+    fun lastKnown(page: ListPage): ViewOptions = cache[page] ?: ViewOptions()
+
     fun options(page: ListPage): Flow<ViewOptions> = store.data
         .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
         .map { prefs ->
@@ -54,6 +58,7 @@ class ViewPrefs(context: Context) {
                 showTags = prefs[tagsKey(page)] ?: false
             )
         }
+        .onEach { cache[page] = it }
         .distinctUntilChanged()
 
     suspend fun setGrid(page: ListPage, grid: Boolean) {
@@ -66,6 +71,10 @@ class ViewPrefs(context: Context) {
 
     suspend fun setShowTags(page: ListPage, show: Boolean) {
         store.edit { it[tagsKey(page)] = show }
+    }
+
+    private companion object {
+        val cache = java.util.concurrent.ConcurrentHashMap<ListPage, ViewOptions>()
     }
 
     private fun gridKey(page: ListPage) = booleanPreferencesKey("${page.key}_grid")

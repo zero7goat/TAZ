@@ -73,4 +73,36 @@ class FolderTreeTest {
         assertEquals(ItemSort.RECENT, ItemSort.fromKey("recent", ItemSort.NAME))
         assertEquals(ItemSort.RECENT, ItemSort.fromKey(null, ItemSort.RECENT))
     }
+
+    @Test
+    fun entryCountIsSubfoldersPlusDirectItems() {
+        assertEquals(1 + 3, FolderTree.entryCount(folders, "work", mapOf("work" to 3)))
+        assertEquals(0, FolderTree.entryCount(folders, "home", emptyMap()))
+    }
+
+    private val utc = java.time.ZoneOffset.UTC
+    private val now = java.time.ZonedDateTime.of(2026, 12, 10, 15, 0, 0, 0, utc).toInstant().toEpochMilli()
+    private fun at(y: Int, m: Int, d: Int, h: Int = 9, min: Int = 5) =
+        java.time.ZonedDateTime.of(y, m, d, h, min, 0, 0, utc).toInstant().toEpochMilli()
+
+    @Test
+    fun listSectionsGroupByDay() {
+        val s = { t: Long -> com.zero7goat.taz.core.ui.ListDates.section(t, now, utc) }
+        assertEquals("Today", s(at(2026, 12, 10, 0, 1)))
+        assertEquals("Yesterday", s(at(2026, 12, 9, 23, 59)))
+        assertEquals("Previous 7 days", s(at(2026, 12, 4)))
+        assertEquals("Earlier this year", s(at(2026, 12, 3)))
+        assertEquals("2025", s(at(2025, 12, 31)))
+        assertEquals("Today", s(now + 60_000))
+    }
+
+    @Test
+    fun shortLabelsPickTheRightForm() {
+        val f = { t: Long -> com.zero7goat.taz.core.ui.ListDates.short(t, now, utc, java.util.Locale.UK) }
+        assertEquals("09:05", f(at(2026, 12, 10)))
+        assertEquals("Yesterday", f(at(2026, 12, 9)))
+        assertEquals("Mon", f(at(2026, 12, 7)))
+        assertEquals("3 Dec", f(at(2026, 12, 3)))
+        assertEquals("31 Dec 2025", f(at(2025, 12, 31)))
+    }
 }

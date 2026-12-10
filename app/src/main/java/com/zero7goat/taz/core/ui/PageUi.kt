@@ -4,7 +4,6 @@ package com.zero7goat.taz.core.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -67,6 +66,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -128,6 +128,7 @@ fun CoroutineScope.showUndo(host: SnackbarHostState?, message: String, onUndo: (
 @Composable
 fun PageTopBar(
     title: String,
+    subtitle: String? = null,
     path: List<FolderEntity>,
     onNavigate: (String?) -> Unit,
     menu: List<PageMenuItem>,
@@ -136,11 +137,10 @@ fun PageTopBar(
     onClearSelection: () -> Unit,
     onToggleSelectAll: () -> Unit
 ) {
-    AnimatedContent(
-        targetState = Triple(selectedCount > 0, path.lastOrNull()?.id, path.isEmpty()),
-        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(100)) },
-        label = "page-top-bar"
-    ) { (selecting, _, atRoot) ->
+    // No fade between bar states: a fading-out bar read the new, empty path and crashed on path.last().
+    val selecting = selectedCount > 0
+    val atRoot = path.isEmpty()
+    run {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -159,12 +159,17 @@ fun PageTopBar(
                     }
                 }
                 atRoot -> {
-                    Text(
-                        text = title,
-                        modifier = Modifier.weight(1f).semantics { heading() },
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold)
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            modifier = Modifier.semantics { heading() },
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                        if (!subtitle.isNullOrEmpty()) {
+                            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                     PageMenu(menu)
                 }
                 else -> {
@@ -192,7 +197,7 @@ private fun FolderTitle(rootLabel: String, path: List<FolderEntity>, onNavigate:
         ) {
             Column(modifier = Modifier.weight(1f, fill = false)) {
                 Text(
-                    text = path.last().name,
+                    text = path.lastOrNull()?.name ?: rootLabel,
                     modifier = Modifier.semantics { heading() },
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -273,10 +278,10 @@ fun PageSearchBar(
             .fillMaxWidth()
             .padding(horizontal = PageSpacing.edge),
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
+        color = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Row(
-            modifier = Modifier.padding(start = 18.dp, end = 4.dp).heightIn(min = 52.dp),
+            modifier = Modifier.padding(start = 18.dp, end = 4.dp).heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(TazIcons.Search, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -400,7 +405,7 @@ fun LazyGridScope.gridLabel(key: String, text: String) {
     item(key = key, span = { GridItemSpan(maxLineSpan) }, contentType = "label") {
         Text(
             text = text,
-            modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 2.dp).animateItem(),
+            modifier = Modifier.padding(start = 6.dp, top = 18.dp, bottom = 4.dp).animateItem(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelLarge
         )
@@ -415,76 +420,6 @@ class FolderActions(
     val onMove: (FolderEntity) -> Unit,
     val onDelete: (FolderEntity) -> Unit
 )
-
-/** Folders as cards, two or more per line. [summary] describes what each holds. */
-fun LazyGridScope.folderCards(
-    folders: List<FolderEntity>,
-    enabled: Boolean,
-    summary: (FolderEntity) -> String,
-    actions: FolderActions
-) {
-    items(folders, key = { "folder-${it.id}" }, contentType = { "folder" }) { folder ->
-        FolderCard(folder, summary(folder), enabled, actions, Modifier.animateItem())
-    }
-}
-
-@Composable
-private fun FolderCard(folder: FolderEntity, summary: String, enabled: Boolean, actions: FolderActions, modifier: Modifier) {
-    var menuOpen by remember { mutableStateOf(false) }
-    Box(modifier = modifier.alpha(if (enabled) 1f else 0.45f)) {
-        Surface(
-            shape = RoundedCornerShape(PageSpacing.cardRadius),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(PageSpacing.cardRadius))
-                .combinedClickable(
-                    enabled = enabled,
-                    onClick = { actions.onOpen(folder) },
-                    onLongClick = { menuOpen = true },
-                    onLongClickLabel = "Folder options"
-                )
-        ) {
-            Column(modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(11.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(TazIcons.Folder, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { menuOpen = true }, enabled = enabled, modifier = Modifier.size(36.dp)) {
-                        Icon(TazIcons.More, contentDescription = "Options for ${folder.name}", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = folder.name,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleSmall
-                )
-                Text(
-                    text = summary,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-        }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(text = { Text("New subfolder") }, leadingIcon = { Icon(TazIcons.FolderPlus, null) }, onClick = { menuOpen = false; actions.onNewSubfolder(folder) })
-            DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(TazIcons.Edit, null) }, onClick = { menuOpen = false; actions.onRename(folder) })
-            DropdownMenuItem(text = { Text("Move") }, leadingIcon = { Icon(TazIcons.FolderMove, null) }, onClick = { menuOpen = false; actions.onMove(folder) })
-            DropdownMenuItem(text = { Text("Delete folder") }, leadingIcon = { Icon(TazIcons.Trash, null) }, onClick = { menuOpen = false; actions.onDelete(folder) })
-        }
-    }
-}
 
 /**
  * A row in a list page: no divider, rounded when pressed or selected. A tap opens it (or toggles
@@ -501,15 +436,12 @@ fun LazyGridItemScope.PageRow(
     tint: Color? = null,
     content: @Composable RowScope.() -> Unit
 ) {
-    val background by animateColorAsState(
-        targetValue = when {
-            selected -> MaterialTheme.colorScheme.secondaryContainer
-            tint != null -> tint
-            else -> Color.Transparent
-        },
-        animationSpec = tween(140),
-        label = "row-background"
-    )
+    // No colour animation per row: it kept a running animation for every visible item.
+    val background = when {
+        selected -> MaterialTheme.colorScheme.secondaryContainer
+        tint != null -> tint
+        else -> Color.Transparent
+    }
     Row(
         modifier = modifier
             .animateItem()
@@ -527,14 +459,9 @@ fun LazyGridItemScope.PageRow(
             .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AnimatedContent(
-            targetState = selecting,
-            transitionSpec = { fadeIn(tween(120)) togetherWith fadeOut(tween(80)) },
-            label = "row-leading"
-        ) { isSelecting ->
-            Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                if (isSelecting) SelectionMark(selected, Modifier) else leading()
-            }
+        // A plain swap: an animation per row made long lists stutter.
+        Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            if (selecting) SelectionMark(selected, Modifier) else leading()
         }
         Spacer(Modifier.width(14.dp))
         content()
@@ -559,15 +486,7 @@ fun RowBadge(container: Color, content: Color, text: String? = null, icon: Image
 /** Soft colours for letter badges, picked by name so the same login always gets the same one. */
 @Composable
 fun badgeColors(seed: String): Pair<Color, Color> {
-    val scheme = MaterialTheme.colorScheme
-    val options = listOf(
-        scheme.primaryContainer to scheme.onPrimaryContainer,
-        scheme.secondaryContainer to scheme.onSecondaryContainer,
-        scheme.tertiaryContainer to scheme.onTertiaryContainer,
-        scheme.surfaceContainerHighest to scheme.onSurface
-    )
-    val index = (seed.trim().lowercase().hashCode() and Int.MAX_VALUE) % options.size
-    return options[index]
+    return softBadge(seed)
 }
 
 // ---------- selection ----------
@@ -730,5 +649,22 @@ fun SheetDone(onClick: () -> Unit, extra: (@Composable RowScope.() -> Unit)? = n
         extra?.invoke(this)
         Spacer(Modifier.weight(1f))
         TextButton(onClick = onClick) { Text("Done") }
+    }
+}
+
+/**
+ * A page's main content area. Swaps content in place, without a cross-fade: a fade composes the old and
+ * new grids at the same time, which stuttered on folder changes and on the first search letter.
+ * [resetKey] (the open folder) starts the grid fresh, so a folder opens at its top.
+ */
+@Composable
+fun <T> PageContent(
+    targetState: T,
+    modifier: Modifier = Modifier,
+    resetKey: Any?,
+    content: @Composable (T) -> Unit
+) {
+    Box(modifier) {
+        key(resetKey) { content(targetState) }
     }
 }
