@@ -84,9 +84,14 @@ class TazActivity : FragmentActivity() {
             // WorkManager unavailable this time; tried again next start.
         }
 
-        // Locking wipes decrypted viewing copies of files.
+        // Locking wipes decrypted viewing copies of files and the in-memory image previews.
         lifecycleScope.launch {
-            lockManager.state.collect { if (it == LockState.Locked) FileAccess.clearViewCache(applicationContext) }
+            lockManager.state.collect {
+                if (it == LockState.Locked) {
+                    FileAccess.clearViewCache(applicationContext)
+                    com.zero7goat.taz.features.files.presentation.FileThumbnails.clear()
+                }
+            }
         }
 
         // The home-screen "New note" shortcut. Only on a fresh start: a rotation must not repeat it.

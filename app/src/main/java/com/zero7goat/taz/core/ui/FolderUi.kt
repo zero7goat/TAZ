@@ -220,7 +220,8 @@ fun FolderPickerSheet(
     currentFolderIds: Set<String?>,
     onMove: (String?) -> Unit,
     onCreateFolder: suspend (name: String, parentId: String?) -> String?,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    excluded: Set<String> = emptySet()
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -271,7 +272,7 @@ fun FolderPickerSheet(
             ) { shownFolderId ->
                 // Each side of the cross-fade lists its own folder's subfolders.
                 val shown = remember(folders, shownFolderId) {
-                    folders.filter { it.parentId == shownFolderId }.sortedBy { it.name.lowercase() }
+                    folders.filter { it.parentId == shownFolderId && it.id !in excluded }.sortedBy { it.name.lowercase() }
                 }
                 LazyColumn(modifier = Modifier.heightIn(min = 120.dp, max = 340.dp)) {
                     items(shown, key = { it.id }) { folder ->
@@ -372,5 +373,68 @@ private fun PickerRow(title: String, subtitle: String?, onClick: () -> Unit) {
             modifier = Modifier.size(18.dp),
             tint = MaterialTheme.colorScheme.outline
         )
+    }
+}
+
+/**
+ * Which folder dialog is open on a list page. Creating remembers where the new folder goes
+ * ([FolderDialog.Create.parentId], null = top level).
+ */
+sealed interface FolderDialog {
+    data class Create(val parentId: String?) : FolderDialog
+    data class Rename(val folder: FolderEntity) : FolderDialog
+    data class Move(val folder: FolderEntity) : FolderDialog
+    data class Delete(val folder: FolderEntity) : FolderDialog
+}
+
+/** The folder dialogs of a list page: new (sub)folder, rename, move and delete. */
+@Composable
+fun FolderDialogs(
+    dialog: FolderDialog?,
+    onDone: () -> Unit,
+    rootLabel: String,
+    itemsNoun: String,
+    allFolders: List<FolderEntity>,
+    onCreate: (name: String, parentId: String?) -> Unit,
+    onRename: (FolderEntity, String) -> Unit,
+    onMove: (FolderEntity, String?) -> Unit,
+    onDelete: (FolderEntity) -> Unit,
+    onCreateFolderNow: suspend (name: String, parentId: String?) -> String?
+) {
+    when (dialog) {
+        is FolderDialog.Create -> FolderNameDialog(
+            title = if (dialog.parentId == null) "New folder" else "New subfolder",
+            initialName = "",
+            confirmLabel = "Create",
+            location = folderPathLabel(allFolders, dialog.parentId, rootLabel),
+            onConfirm = { onCreate(it, dialog.parentId); onDone() },
+            onDismiss = onDone
+        )
+        is FolderDialog.Rename -> FolderNameDialog(
+            title = "Rename folder",
+            initialName = dialog.folder.name,
+            confirmLabel = "Rename",
+            onConfirm = { onRename(dialog.folder, it); onDone() },
+            onDismiss = onDone
+        )
+        is FolderDialog.Move -> FolderPickerSheet(
+            rootLabel = rootLabel,
+            itemNoun = "folder",
+            itemCount = 1,
+            folders = allFolders,
+            currentFolderIds = setOf(dialog.folder.parentId),
+            onMove = { onMove(dialog.folder, it); onDone() },
+            onCreateFolder = onCreateFolderNow,
+            onDismiss = onDone,
+            excluded = com.zero7goat.taz.core.database.FolderTree.subtree(allFolders, dialog.folder.id)
+        )
+        is FolderDialog.Delete -> DeleteFolderDialog(
+            folderName = dialog.folder.name,
+            itemsNoun = itemsNoun,
+            destination = folderPathLabel(allFolders, dialog.folder.parentId, rootLabel),
+            onConfirm = { onDelete(dialog.folder); onDone() },
+            onDismiss = onDone
+        )
+        null -> Unit
     }
 }

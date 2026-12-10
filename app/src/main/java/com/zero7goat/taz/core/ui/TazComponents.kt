@@ -210,6 +210,7 @@ fun TazFab(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
+        shape = RoundedCornerShape(18.dp),
         elevation = FloatingActionButtonDefaults.elevation(
             defaultElevation = 2.dp,
             pressedElevation = 2.dp

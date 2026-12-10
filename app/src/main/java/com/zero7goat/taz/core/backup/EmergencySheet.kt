@@ -64,7 +64,7 @@ object EmergencySheet {
             block(
                 "1. Install TAZ on the new phone.\n" +
                     "2. Copy your newest .tazbackup file onto it (from your computer, SD card or USB stick).\n" +
-                    "3. Open TAZ → Settings → Restore from a file, pick the backup and enter its passphrase.\n" +
+                    "3. Open TAZ → Settings → Backup and transfer → Restore from a file, pick the backup and enter its passphrase.\n" +
                     "4. Turn on the app lock again, and autofill if you use it.",
                 12f, gap = 16f
             )

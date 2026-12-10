@@ -75,7 +75,7 @@ fun ShareLoginQrDialog(login: SharedLogin, onDismiss: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "On the other phone, open TAZ → Settings → Receive a login, scan this code, then type the code below. " +
+                    "On the other phone, open TAZ → Settings → Backup and transfer → Receive a login, scan this code, then type the code below. " +
                         "Tell it in person; don't send it with the picture.",
                     style = MaterialTheme.typography.bodyMedium
                 )

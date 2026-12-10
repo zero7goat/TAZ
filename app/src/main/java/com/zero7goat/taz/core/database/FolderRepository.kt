@@ -32,6 +32,19 @@ class FolderRepository(private val folderDao: FolderDao) {
     }
 
     /**
+     * Moves [folder] (with everything inside) into [newParentId], or to the top level when null.
+     * Refuses to put a folder inside itself or its own subfolders. Returns true if it moved.
+     */
+    suspend fun moveFolder(folder: FolderEntity, newParentId: String?): Boolean {
+        val all = folderDao.getByModule(folder.module)
+        if (!FolderTree.canMove(all, folder.id, newParentId)) return false
+        val current = all.first { it.id == folder.id }
+        if (current.parentId == newParentId) return false
+        folderDao.update(current.copy(parentId = newParentId))
+        return true
+    }
+
+    /**
      * Deletes the folder. Nothing inside is lost: subfolders and items move up to the folder's
      * parent (or to the top level).
      */

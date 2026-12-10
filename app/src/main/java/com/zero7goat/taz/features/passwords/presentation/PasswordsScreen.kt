@@ -9,35 +9,19 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import com.zero7goat.taz.core.tags.Tag
-import com.zero7goat.taz.core.ui.TagChipLine
-import com.zero7goat.taz.features.passwords.domain.Categories
-import com.zero7goat.taz.features.passwords.domain.LoginCategory
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -54,50 +39,73 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.zero7goat.taz.core.database.FolderEntity
-import com.zero7goat.taz.core.ui.BulkTrashDialog
-import com.zero7goat.taz.core.ui.CollectionHeader
-import com.zero7goat.taz.core.ui.CollectionToolbar
-import com.zero7goat.taz.core.ui.DeleteFolderDialog
-import com.zero7goat.taz.core.ui.EmptyState
-import com.zero7goat.taz.core.ui.FolderListRow
-import com.zero7goat.taz.core.ui.FolderNameDialog
-import com.zero7goat.taz.core.ui.FolderPathRow
-import com.zero7goat.taz.core.ui.FolderPickerSheet
-import com.zero7goat.taz.core.ui.ListSectionLabel
-import com.zero7goat.taz.core.ui.RowStatusIcon
-import com.zero7goat.taz.core.ui.SearchField
-import com.zero7goat.taz.core.ui.SelectableRow
-import com.zero7goat.taz.core.ui.SelectionAction
-import com.zero7goat.taz.core.ui.TazFab
-import com.zero7goat.taz.core.ui.TazIcons
-import com.zero7goat.taz.features.tags.BulkTagSheet
+import com.zero7goat.taz.core.database.FolderTree
+import com.zero7goat.taz.core.settings.ItemSort
+import com.zero7goat.taz.core.settings.ListPage
+import com.zero7goat.taz.core.settings.ViewOptions
+import com.zero7goat.taz.core.settings.ViewPrefs
 import com.zero7goat.taz.core.tags.TagTarget
+import com.zero7goat.taz.core.ui.ActiveFilter
+import com.zero7goat.taz.core.ui.ActiveFilterRow
+import com.zero7goat.taz.core.ui.BarAction
+import com.zero7goat.taz.core.ui.EmptyState
+import com.zero7goat.taz.core.ui.FolderActions
+import com.zero7goat.taz.core.ui.FolderDialog
+import com.zero7goat.taz.core.ui.FolderDialogs
+import com.zero7goat.taz.core.ui.FolderPickerSheet
+import com.zero7goat.taz.core.ui.LocalSnackbar
+import com.zero7goat.taz.core.ui.NewButton
+import com.zero7goat.taz.core.ui.PageMenuItem
+import com.zero7goat.taz.core.ui.PageOptionsSheet
+import com.zero7goat.taz.core.ui.PageRow
+import com.zero7goat.taz.core.ui.PageSearchBar
+import com.zero7goat.taz.core.ui.PageSpacing
+import com.zero7goat.taz.core.ui.PageTopBar
+import com.zero7goat.taz.core.ui.RowBadge
+import com.zero7goat.taz.core.ui.RowStatusIcon
+import com.zero7goat.taz.core.ui.SelectionAction
+import com.zero7goat.taz.core.ui.SelectionBottomBar
+import com.zero7goat.taz.core.ui.SheetChoice
+import com.zero7goat.taz.core.ui.SheetDivider
+import com.zero7goat.taz.core.ui.SheetDone
+import com.zero7goat.taz.core.ui.SheetLabel
+import com.zero7goat.taz.core.ui.SheetSwitch
+import com.zero7goat.taz.core.ui.TagChipLine
+import com.zero7goat.taz.core.ui.TazIcons
+import com.zero7goat.taz.core.ui.badgeColors
+import com.zero7goat.taz.core.ui.folderCards
 import com.zero7goat.taz.core.ui.folderPathLabel
+import com.zero7goat.taz.core.ui.gridLabel
 import com.zero7goat.taz.core.ui.keepVisible
 import com.zero7goat.taz.core.ui.rememberSelection
 import com.zero7goat.taz.core.ui.replaceAllText
+import com.zero7goat.taz.core.ui.showUndo
+import com.zero7goat.taz.features.passwords.domain.Categories
 import com.zero7goat.taz.features.passwords.domain.CredentialListItem
+import com.zero7goat.taz.features.tags.BulkTagSheet
 import java.util.UUID
+import kotlinx.coroutines.launch
 
 /**
- * The saved logins.
- *
- * Layout, from most to least used: search, then the list itself (tap to open, long-press to select
- * several). The Favorites filter and New folder sit in one quiet row under the search field. The
- * password generator has its own key button in the header, and is also inside every login form
- * next to the password field. Password health is the first row of the list, where it is visible
- * without competing with the logins. Rows show only the service name and username.
+ * The saved logins: title, search, folder cards, then the logins (service name and username).
+ * Password health, the generator and two-factor codes live in the ⋯ menu so the page stays calm;
+ * favourites, category and sort are in Sort and view.
  */
 @Composable
 fun PasswordsScreen(
     onOpenCredential: (String) -> Unit,
     onOpenHealth: () -> Unit,
+    onOpenCodes: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val appContext = LocalContext.current.applicationContext
     val viewModel: PasswordsViewModel = viewModel(factory = PasswordsViewModel.factory(appContext))
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val viewPrefs = remember(appContext) { ViewPrefs(appContext) }
+    val options by viewPrefs.options(ListPage.PASSWORDS).collectAsStateWithLifecycle(ViewOptions())
+    val sort = ItemSort.fromKey(options.sort, ItemSort.NAME)
+    val scope = rememberCoroutineScope()
+    val snackbar = LocalSnackbar.current
 
     val searchState = rememberTextFieldState()
     LaunchedEffect(searchState) {
@@ -106,106 +114,68 @@ fun PasswordsScreen(
 
     var selection by rememberSelection()
     var moving by remember { mutableStateOf<Set<String>?>(null) }
-    var trashing by remember { mutableStateOf<Set<String>?>(null) }
     var tagging by remember { mutableStateOf<Set<String>?>(null) }
-    var creatingFolder by remember { mutableStateOf(false) }
-    var folderToRename by remember { mutableStateOf<FolderEntity?>(null) }
-    var folderToDelete by remember { mutableStateOf<FolderEntity?>(null) }
+    var folderDialog by remember { mutableStateOf<FolderDialog?>(null) }
+    var showOptions by remember { mutableStateOf(false) }
     var showGenerator by remember { mutableStateOf(false) }
 
-    val visibleIds = remember(state.items) { state.items.map { it.id } }
+    val items = remember(state.items, sort) { sortLogins(state.items, sort) }
+    val visibleIds = remember(items) { items.map { it.id } }
     LaunchedEffect(visibleIds) { selection = selection.keepVisible(visibleIds) }
     val selecting = selection.isNotEmpty()
-    val selectedItems = remember(state.items, selection) { state.items.filter { it.id in selection } }
+    val selectedItems = remember(items, selection) { items.filter { it.id in selection } }
+    val inFolder = state.isBrowsing && state.currentFolder != null
+    val activeCategory = state.categoryFilter?.let { Categories.resolve(it, state.categories) }
 
     BackHandler(enabled = selecting) { selection = emptySet() }
-    BackHandler(enabled = !selecting && state.isBrowsing && state.currentFolder != null) {
+    BackHandler(enabled = !selecting && inFolder) {
         viewModel.openFolder(state.path.getOrNull(state.path.size - 2)?.id)
     }
 
-    // Opening a folder also clears any search or filter, so the folder's contents are shown.
     val openFolder: (String?) -> Unit = { folderId ->
         searchState.replaceAllText("")
         viewModel.setFavoritesOnly(false)
+        viewModel.setCategoryFilter(null)
         viewModel.openFolder(folderId)
     }
     val toggle: (String) -> Unit = { id -> selection = if (id in selection) selection - id else selection + id }
+    val trash: (Set<String>) -> Unit = { ids ->
+        viewModel.deleteCredentials(ids)
+        selection = emptySet()
+        scope.showUndo(snackbar, "${countLabel(ids.size)} moved to trash") { viewModel.restoreCredentials(ids) }
+    }
 
     Box(modifier = modifier) {
         Column(modifier = Modifier.fillMaxSize()) {
-            CollectionHeader(
+            PageTopBar(
                 title = "Passwords",
+                path = if (state.isBrowsing) state.path else emptyList(),
+                onNavigate = openFolder,
+                menu = listOf(
+                    PageMenuItem("Password health", TazIcons.Shield, onOpenHealth),
+                    PageMenuItem("Password generator", TazIcons.Key) { showGenerator = true },
+                    PageMenuItem("Two-factor codes", TazIcons.Timer, onOpenCodes)
+                ),
                 selectedCount = selection.size,
                 allSelected = selection.size == visibleIds.size,
                 onClearSelection = { selection = emptySet() },
                 onToggleSelectAll = {
                     selection = if (selection.size == visibleIds.size) emptySet() else visibleIds.toSet()
-                },
-                onMoveSelected = { moving = selection },
-                onDeleteSelected = { trashing = selection },
-                moreSelectionActions = listOf(
-                    if (selectedItems.all { it.isFavorite }) {
-                        SelectionAction("Remove from favorites") { viewModel.setFavorite(selection, false) }
-                    } else {
-                        SelectionAction("Add to favorites") { viewModel.setFavorite(selection, true) }
-                    },
-                    SelectionAction("Add tags") { tagging = selection }
-                ),
-                actions = {
-                    IconButton(onClick = { showGenerator = true }) {
-                        Icon(TazIcons.Key, contentDescription = "Password generator")
-                    }
                 }
             )
-            Spacer(Modifier.height(12.dp))
-            SearchField(state = searchState, hint = "Search by website")
-            Spacer(Modifier.height(8.dp))
-            CollectionToolbar(
-                favoritesOnly = state.favoritesOnly,
-                onFavoritesOnlyChange = viewModel::setFavoritesOnly,
-                canCreateFolder = state.isBrowsing && !selecting,
-                onNewFolder = { creatingFolder = true },
-                extra = {
-                    // Filter by category (Wi-Fi, cards, ...) across all folders.
-                    var open by remember { mutableStateOf(false) }
-                    val active = state.categoryFilter?.let { Categories.resolve(it, state.categories) }
-                    Box {
-                        FilterChip(
-                            selected = active != null,
-                            onClick = { open = true },
-                            label = { Text(active?.name ?: "Category") },
-                            leadingIcon = {
-                                Icon(
-                                    active?.icon?.vector() ?: TazIcons.Category,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(FilterChipDefaults.IconSize)
-                                )
-                            }
-                        )
-                        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                            DropdownMenuItem(
-                                text = { Text("All categories") },
-                                onClick = { open = false; viewModel.setCategoryFilter(null) }
-                            )
-                            state.categories.forEach { category ->
-                                DropdownMenuItem(
-                                    text = { Text(category.name) },
-                                    leadingIcon = { Icon(category.icon.vector(), contentDescription = null) },
-                                    trailingIcon = if (category.key == state.categoryFilter) {
-                                        { Icon(TazIcons.Check, contentDescription = "Selected") }
-                                    } else {
-                                        null
-                                    },
-                                    onClick = { open = false; viewModel.setCategoryFilter(category.key) }
-                                )
-                            }
-                        }
-                    }
+            PageSearchBar(
+                state = searchState,
+                hint = "Search websites and tags",
+                filtersActive = state.favoritesOnly || activeCategory != null,
+                onOpenOptions = { showOptions = true }
+            )
+            ActiveFilterRow(
+                buildList {
+                    if (state.favoritesOnly) add(ActiveFilter("Favorites") { viewModel.setFavoritesOnly(false) })
+                    if (activeCategory != null) add(ActiveFilter(activeCategory.name) { viewModel.setCategoryFilter(null) })
                 }
             )
-            if (state.isBrowsing && state.currentFolder != null) {
-                FolderPathRow(rootLabel = "Passwords", path = state.path, onNavigate = openFolder)
-            }
+            Spacer(Modifier.height(4.dp))
 
             AnimatedContent(
                 targetState = Triple(state.isLoading, state.currentFolder?.id, state.isBrowsing),
@@ -213,102 +183,133 @@ fun PasswordsScreen(
                 transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) },
                 label = "passwords-content"
             ) { (loading, _, _) ->
-                val isEmpty = state.items.isEmpty() && state.folders.isEmpty()
                 when {
                     loading -> Box(Modifier.fillMaxSize())
-                    isEmpty -> Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(bottom = 48.dp),
+                    items.isEmpty() && state.folders.isEmpty() -> Box(
+                        modifier = Modifier.fillMaxSize().padding(bottom = 48.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         when {
                             !state.isBrowsing -> EmptyState(
                                 icon = TazIcons.Search,
                                 title = "No matching logins",
-                                message = "Search looks at website addresses. Try another address, or turn off the Favorites filter."
+                                message = "Search looks at website addresses and tags. Try another word, or turn off the filters."
                             )
                             state.currentFolder != null -> EmptyState(
                                 icon = TazIcons.Folder,
                                 title = "This folder is empty",
-                                message = "Add a login here, or move logins in: long-press a login and choose Move."
+                                message = "Tap New to add a login or a subfolder here."
                             )
                             else -> EmptyState(
                                 icon = TazIcons.Lock,
-                                title = "No passwords yet",
-                                message = "Keep your logins in one private place. They are encrypted and never leave this device."
+                                title = "Add your first login",
+                                message = "Logins are encrypted and never leave this device."
                             )
                         }
                     }
-                    else -> PasswordsList(
-                        state = state,
-                        selection = selection,
-                        showHealthEntry = state.isBrowsing && state.currentFolder == null && !selecting,
-                        onOpenHealth = onOpenHealth,
-                        onOpenItem = onOpenCredential,
-                        onToggle = toggle,
-                        onOpenFolder = { openFolder(it.id) },
-                        onRenameFolder = { folderToRename = it },
-                        onDeleteFolder = { folderToDelete = it }
-                    )
+                    else -> LazyVerticalGrid(
+                        columns = GridCells.Adaptive(150.dp),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = PageSpacing.edge - 4.dp, end = PageSpacing.edge - 4.dp, bottom = 112.dp),
+                        horizontalArrangement = Arrangement.spacedBy(PageSpacing.gap),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        if (state.folders.isNotEmpty()) {
+                            gridLabel("label-folders", "Folders")
+                            folderCards(
+                                folders = state.folders,
+                                enabled = !selecting,
+                                summary = { FolderTree.summary(state.allFolders, it.id, state.itemsByFolder, "login") },
+                                actions = FolderActions(
+                                    onOpen = { openFolder(it.id) },
+                                    onNewSubfolder = { folderDialog = FolderDialog.Create(it.id) },
+                                    onRename = { folderDialog = FolderDialog.Rename(it) },
+                                    onMove = { folderDialog = FolderDialog.Move(it) },
+                                    onDelete = { folderDialog = FolderDialog.Delete(it) }
+                                )
+                            )
+                            if (items.isNotEmpty()) gridLabel("label-logins", "Logins")
+                        }
+                        items(items, key = { it.id }, span = { GridItemSpan(maxLineSpan) }, contentType = { "login" }) { item ->
+                            val category = Categories.resolve(item.category, state.categories)
+                            val (container, content) = badgeColors(item.serviceName)
+                            PageRow(
+                                selected = item.id in selection,
+                                selecting = selecting,
+                                onOpen = { onOpenCredential(item.id) },
+                                onToggle = { toggle(item.id) },
+                                leading = {
+                                    if (category.key == Categories.LOGIN.key) {
+                                        RowBadge(container, content, text = item.serviceName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?")
+                                    } else {
+                                        RowBadge(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurfaceVariant, icon = category.icon.vector())
+                                    }
+                                }
+                            ) {
+                                LoginText(
+                                    item = item,
+                                    categoryName = category.name.takeIf { category.key != Categories.LOGIN.key },
+                                    location = if (!state.isBrowsing) folderPathLabel(state.allFolders, item.folderId, "Passwords") else null,
+                                    tags = if (options.showTags) state.tags[item.id].orEmpty() else emptyList(),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (item.isFavorite) RowStatusIcon(TazIcons.StarFilled, "Favorite")
+                            }
+                        }
+                    }
                 }
             }
         }
         AnimatedVisibility(
             visible = !selecting,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(16.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(PageSpacing.edge),
             enter = scaleIn(tween(150)) + fadeIn(tween(150)),
             exit = scaleOut(tween(100)) + fadeOut(tween(100))
         ) {
-            TazFab(label = "Add password", onClick = { onOpenCredential(UUID.randomUUID().toString()) })
+            NewButton(
+                itemLabel = "New login",
+                itemIcon = TazIcons.Lock,
+                onNewItem = { onOpenCredential(UUID.randomUUID().toString()) },
+                folderLocation = folderPathLabel(state.allFolders, state.currentFolder?.id, "Passwords"),
+                onNewFolder = if (state.isBrowsing) {
+                    { folderDialog = FolderDialog.Create(state.currentFolder?.id) }
+                } else {
+                    null
+                }
+            )
         }
-    }
-
-    if (showGenerator) {
-        PasswordGeneratorDialog(onDismiss = { showGenerator = false })
-    }
-
-    if (creatingFolder) {
-        FolderNameDialog(
-            title = "New folder",
-            initialName = "",
-            confirmLabel = "Create",
-            location = folderPathLabel(state.allFolders, state.currentFolder?.id, "Passwords"),
-            onConfirm = {
-                viewModel.createFolder(it)
-                creatingFolder = false
-            },
-            onDismiss = { creatingFolder = false }
+        SelectionBottomBar(
+            visible = selecting,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            actions = listOf(
+                BarAction("Move", TazIcons.FolderMove) { moving = selection },
+                BarAction("Tags", TazIcons.Tag) { tagging = selection },
+                BarAction("Trash", TazIcons.Trash) { trash(selection) }
+            ),
+            more = listOf(
+                if (selectedItems.all { it.isFavorite }) {
+                    SelectionAction("Remove from favorites") { viewModel.setFavorite(selection, false) }
+                } else {
+                    SelectionAction("Add to favorites") { viewModel.setFavorite(selection, true) }
+                }
+            )
         )
     }
 
-    folderToRename?.let { folder ->
-        FolderNameDialog(
-            title = "Rename folder",
-            initialName = folder.name,
-            confirmLabel = "Rename",
-            onConfirm = {
-                viewModel.renameFolder(folder, it)
-                folderToRename = null
-            },
-            onDismiss = { folderToRename = null }
-        )
-    }
+    if (showGenerator) PasswordGeneratorDialog(onDismiss = { showGenerator = false })
 
-    folderToDelete?.let { folder ->
-        DeleteFolderDialog(
-            folderName = folder.name,
-            itemsNoun = "logins",
-            destination = folderPathLabel(state.allFolders, folder.parentId, "Passwords"),
-            onConfirm = {
-                viewModel.deleteFolder(folder)
-                folderToDelete = null
-            },
-            onDismiss = { folderToDelete = null }
-        )
-    }
+    FolderDialogs(
+        dialog = folderDialog,
+        onDone = { folderDialog = null },
+        rootLabel = "Passwords",
+        itemsNoun = "logins",
+        allFolders = state.allFolders,
+        onCreate = viewModel::createFolder,
+        onRename = viewModel::renameFolder,
+        onMove = viewModel::moveFolder,
+        onDelete = viewModel::deleteFolder,
+        onCreateFolderNow = viewModel::createFolderNow
+    )
 
     moving?.let { ids ->
         FolderPickerSheet(
@@ -316,11 +317,15 @@ fun PasswordsScreen(
             itemNoun = "login",
             itemCount = ids.size,
             folders = state.allFolders,
-            currentFolderIds = state.items.filter { it.id in ids }.map { it.folderId }.toSet(),
+            currentFolderIds = items.filter { it.id in ids }.map { it.folderId }.toSet(),
             onMove = { folderId ->
+                val previous = items.filter { it.id in ids }.associate { it.id to it.folderId }
                 viewModel.moveCredentials(ids, folderId)
                 moving = null
                 selection = emptySet()
+                scope.showUndo(snackbar, "${countLabel(ids.size)} moved to ${folderPathLabel(state.allFolders, folderId, "Passwords")}") {
+                    viewModel.moveBack(previous)
+                }
             },
             onCreateFolder = viewModel::createFolderNow,
             onDismiss = { moving = null }
@@ -334,188 +339,65 @@ fun PasswordsScreen(
         }
     }
 
-    trashing?.let { ids ->
-        BulkTrashDialog(
-            count = ids.size,
-            noun = "login",
-            onConfirm = {
-                viewModel.deleteCredentials(ids)
-                trashing = null
-                selection = emptySet()
-            },
-            onDismiss = { trashing = null }
-        )
-    }
-}
-
-@Composable
-private fun PasswordsList(
-    state: PasswordsUiState,
-    selection: Set<String>,
-    showHealthEntry: Boolean,
-    onOpenHealth: () -> Unit,
-    onOpenItem: (String) -> Unit,
-    onToggle: (String) -> Unit,
-    onOpenFolder: (FolderEntity) -> Unit,
-    onRenameFolder: (FolderEntity) -> Unit,
-    onDeleteFolder: (FolderEntity) -> Unit
-) {
-    val selecting = selection.isNotEmpty()
-    val showLocation = !state.isBrowsing
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 96.dp)
-    ) {
-        if (showHealthEntry) {
-            item(key = "health") { HealthEntryRow(onOpenHealth, Modifier.animateItem()) }
-        }
-        if (state.folders.isNotEmpty()) {
-            item(key = "label-folders") { ListSectionLabel("Folders") }
-            items(state.folders, key = { "folder-${it.id}" }) { folder ->
-                FolderListRow(
-                    folder = folder,
-                    subtitle = null,
-                    enabled = !selecting,
-                    onOpen = { onOpenFolder(folder) },
-                    onRename = { onRenameFolder(folder) },
-                    onDelete = { onDeleteFolder(folder) },
-                    modifier = Modifier.animateItem()
-                )
+    if (showOptions) {
+        PageOptionsSheet(onDismiss = { showOptions = false }) {
+            SheetLabel("Show")
+            SheetSwitch("Favorites only", state.favoritesOnly, viewModel::setFavoritesOnly, icon = TazIcons.Star)
+            SheetSwitch("Tags in the list", options.showTags, { on -> scope.launch { viewPrefs.setShowTags(ListPage.PASSWORDS, on) } }, icon = TazIcons.Tag)
+            SheetDivider()
+            SheetLabel("Category")
+            SheetChoice("All categories", state.categoryFilter == null) { viewModel.setCategoryFilter(null) }
+            state.categories.forEach { category ->
+                SheetChoice(category.name, category.key == state.categoryFilter) { viewModel.setCategoryFilter(category.key) }
             }
-        }
-        if (state.items.isNotEmpty()) {
-            if (state.folders.isNotEmpty() || showHealthEntry) {
-                item(key = "label-logins") { ListSectionLabel("Logins") }
+            SheetDivider()
+            SheetLabel("Sort by")
+            listOf(ItemSort.NAME, ItemSort.RECENT, ItemSort.CREATED).forEach { option ->
+                SheetChoice(option.label, option == sort) { scope.launch { viewPrefs.setSort(ListPage.PASSWORDS, option.key) } }
             }
-            items(state.items, key = { it.id }) { item ->
-                CredentialRow(
-                    item = item,
-                    location = if (showLocation) folderPathLabel(state.allFolders, item.folderId, "Passwords") else null,
-                    tags = state.tags[item.id].orEmpty(),
-                    category = Categories.resolve(item.category, state.categories),
-                    selected = item.id in selection,
-                    selecting = selecting,
-                    onOpen = { onOpenItem(item.id) },
-                    onToggle = { onToggle(item.id) },
-                    modifier = Modifier.animateItem()
-                )
-            }
+            SheetDone(onClick = { showOptions = false })
         }
     }
 }
 
-/** The way into Password health: a single quiet row at the top of the list, not a banner. */
 @Composable
-private fun HealthEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier = modifier) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .heightIn(min = 64.dp)
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(TazIcons.Shield, contentDescription = null, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Password health",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = "Find weak, reused and old passwords",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Icon(
-                imageVector = TazIcons.ChevronRight,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.outline
-            )
-        }
-        HorizontalDivider(modifier = Modifier.padding(start = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
-    }
-}
-
-@Composable
-private fun CredentialRow(
+private fun LoginText(
     item: CredentialListItem,
+    categoryName: String?,
     location: String?,
-    tags: List<Tag>,
-    category: LoginCategory,
-    selected: Boolean,
-    selecting: Boolean,
-    onOpen: () -> Unit,
-    onToggle: () -> Unit,
-    modifier: Modifier = Modifier
+    tags: List<com.zero7goat.taz.core.tags.Tag>,
+    modifier: Modifier
 ) {
-    SelectableRow(
-        selected = selected,
-        selectionMode = selecting,
-        onOpen = onOpen,
-        onToggleSelected = onToggle,
-        modifier = modifier,
-        leading = {
-            if (category.key == Categories.LOGIN.key) {
-                Monogram(item.serviceName)
-            } else {
-                CategoryBadge(category.icon, modifier = Modifier.padding(end = 14.dp), size = 36.dp)
-            }
-        }
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.serviceName,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium
-            )
-            val secondary = listOfNotNull(
-                if (item.isLocked) "🔒 Locked" else item.username.ifEmpty { null } ?: category.name.takeIf { category.key != Categories.LOGIN.key },
-                location
-            ).joinToString("  ·  ")
-            if (secondary.isNotEmpty()) {
-                Text(
-                    text = secondary,
-                    modifier = Modifier.padding(top = 2.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            TagChipLine(tags, modifier = Modifier.padding(top = 6.dp))
-        }
-        if (item.isFavorite) RowStatusIcon(TazIcons.StarFilled, "Favorite")
-    }
-}
-
-/** First letter of the service in a neutral circle, so logins are easy to scan. */
-@Composable
-private fun Monogram(name: String) {
-    Box(
-        modifier = Modifier
-            .padding(end = 14.dp)
-            .size(36.dp)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
+    Column(modifier = modifier) {
         Text(
-            text = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+            text = item.serviceName,
             color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.titleMedium
         )
+        val secondary = listOfNotNull(
+            if (item.isLocked) "Locked" else item.username.ifEmpty { null } ?: categoryName,
+            location
+        ).joinToString("  ·  ")
+        if (secondary.isNotEmpty()) {
+            Text(
+                text = secondary,
+                modifier = Modifier.padding(top = 2.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+        TagChipLine(tags, modifier = Modifier.padding(top = 6.dp))
     }
+}
+
+private fun countLabel(count: Int) = if (count == 1) "1 login" else "$count logins"
+
+private fun sortLogins(items: List<CredentialListItem>, sort: ItemSort): List<CredentialListItem> = when (sort) {
+    ItemSort.NAME -> items.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.serviceName })
+    ItemSort.RECENT -> items.sortedByDescending { it.updatedAt }
+    ItemSort.CREATED -> items.sortedByDescending { it.createdAt }
 }

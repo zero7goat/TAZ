@@ -55,7 +55,9 @@ data class FilesUiState(
     val isLoading: Boolean = true,
     val query: FilesQuery = FilesQuery(),
     /** Tags of each file, by id. */
-    val tags: Map<String, List<Tag>> = emptyMap()
+    val tags: Map<String, List<Tag>> = emptyMap(),
+    /** How many files sit directly in each folder (null = top level), for folder cards. */
+    val itemsByFolder: Map<String?, Int> = emptyMap()
 )
 
 data class ImportProgress(val current: Int, val total: Int)
@@ -84,7 +86,8 @@ class FilesViewModel(
             isBrowsing = selection.isBrowsing,
             isLoading = false,
             query = currentQuery,
-            tags = tags
+            tags = tags,
+            itemsByFolder = files.groupingBy { it.folderId }.eachCount()
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FilesUiState())
@@ -131,11 +134,31 @@ class FilesViewModel(
     /** Shows the contents of [folderId], or the top level when null. */
     fun openFolder(folderId: String?) = query.update { it.copy(folderId = folderId) }
 
-    fun createFolder(name: String) {
+    /** Creates a folder inside [parentId] (a subfolder), or at the top level when null. */
+    fun createFolder(name: String, parentId: String?) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
+        viewModelScope.launch { folderRepository.createFolder(FolderModule.FILES, trimmed, parentId) }
+    }
+
+    /** Moves a folder with everything in it; never into itself or its own subfolders. */
+    /** A small in-memory preview of an image file, or null (see [FileThumbnails]). */
+    suspend fun thumbnail(file: FileEntity, sizePx: Int) = FileThumbnails.load(repository, file, sizePx)
+
+    fun moveFolder(folder: FolderEntity, parentId: String?) {
+        viewModelScope.launch { folderRepository.moveFolder(folder, parentId) }
+    }
+
+    /** Puts trashed files back (Undo). */
+    fun restoreFiles(ids: Collection<String>) {
+        val targets = ids.toList()
+        viewModelScope.launch { targets.forEach { repository.restore(it) } }
+    }
+
+    /** Moves each file back to the folder it was in (Undo). */
+    fun moveBack(previous: Map<String, String?>) {
         viewModelScope.launch {
-            folderRepository.createFolder(FolderModule.FILES, trimmed, parentId = effectiveFolderId())
+            previous.forEach { (id, folderId) -> repository.getFile(id)?.let { repository.moveFile(it, folderId) } }
         }
     }
 

@@ -66,6 +66,8 @@ class FileRepository(
 
     fun observeFile(id: String): Flow<FileEntity?> = dao.observeById(id)
 
+    suspend fun getFile(id: String): FileEntity? = dao.getById(id)
+
     /**
      * Copies the document at [uri] into the vault and records it in [folderId] (null = top level).
      * Never modifies or deletes the source. On any failure the partial copy is removed.
@@ -216,6 +218,16 @@ class FileRepository(
 
     /** The stored copy of [file] if its recorded path is safe and the file exists, otherwise null. */
     suspend fun setLocked(id: String, locked: Boolean) = dao.setLocked(id, locked)
+
+    /**
+     * Streams the contents of [file], decrypting in memory as it reads (nothing plain is written
+     * to disk). Used for list thumbnails. Null if the stored copy is missing.
+     */
+    fun openContent(file: FileEntity): java.io.InputStream? {
+        val raw = store.resolve(file.storedPath)?.takeIf { it.isFile } ?: return null
+        val c = cipher
+        return if (c != null && c.isEncrypted(raw)) c.open(raw, file.id) else raw.inputStream()
+    }
 
     fun resolveBlob(file: FileEntity): File? {
         val raw = store.resolve(file.storedPath)?.takeIf { it.isFile } ?: return null

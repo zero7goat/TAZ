@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zero7goat.taz.core.database.FolderModule
 import com.zero7goat.taz.core.ui.LocalOpenSearch
+import com.zero7goat.taz.core.ui.LocalSnackbar
 import com.zero7goat.taz.features.files.presentation.FilesViewModel
 import com.zero7goat.taz.features.notes.presentation.NotesViewModel
 import com.zero7goat.taz.features.passwords.presentation.PasswordsViewModel
@@ -391,7 +392,7 @@ private fun ShellContent(
 ) {
                 // Keeps list scroll position and search text while an editor is open.
                 shellStateHolder.SaveableStateProvider("shell") {
-                    CompositionLocalProvider(LocalOpenSearch provides onOpenSearch) {
+                    CompositionLocalProvider(LocalOpenSearch provides onOpenSearch, LocalSnackbar provides snackbarHostState) {
                     Scaffold(
                         modifier = Modifier.fillMaxSize(),
                         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -414,6 +415,7 @@ private fun ShellContent(
                                         Route.Passwords -> PasswordsScreen(
                                             onOpenCredential = onOpenCredential,
                                             onOpenHealth = onOpenHealth,
+                                            onOpenCodes = onOpenCodes,
                                             modifier = screenModifier
                                         )
                                         Route.Files -> FilesScreen(
@@ -470,9 +472,8 @@ private fun ContentFrame(content: @Composable () -> Unit) {
 @Composable
 private fun TazBottomBar(current: Route, onSelect: (Route) -> Unit) {
     Column {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         NavigationBar(
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
             tonalElevation = 0.dp
         ) {
             destinations.forEach { destination ->

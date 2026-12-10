@@ -278,7 +278,7 @@ fun SelectableRow(
                 transitionSpec = { fadeIn(tween(120)) togetherWith fadeOut(tween(80)) },
                 label = "row-leading"
             ) { selecting ->
-                if (selecting) SelectionMark(selected) else leading()
+                if (selecting) SelectionMark(selected, Modifier.padding(end = 14.dp)) else leading()
             }
             content()
         }
@@ -291,10 +291,9 @@ fun SelectableRow(
 
 /** The round check shown in front of each item while selecting. */
 @Composable
-private fun SelectionMark(selected: Boolean) {
+internal fun SelectionMark(selected: Boolean, modifier: Modifier) {
     Box(
-        modifier = Modifier
-            .padding(end = 14.dp)
+        modifier = modifier
             .size(24.dp)
             .then(
                 if (selected) {
@@ -409,7 +408,7 @@ fun BulkTrashDialog(count: Int, noun: String, onConfirm: () -> Unit, onDismiss: 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Move $subject to trash?") },
-        text = { Text("You can restore ${if (count == 1) "it" else "them"} from Settings → Trash for 30 days.") },
+        text = { Text("You can restore ${if (count == 1) "it" else "them"} from Settings → Organise → Trash for 30 days.") },
         confirmButton = { TextButton(onClick = onConfirm) { Text("Move to trash") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )

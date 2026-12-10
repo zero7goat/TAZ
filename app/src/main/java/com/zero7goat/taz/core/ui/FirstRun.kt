@@ -38,7 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /** The versionCode whose "What's new" this build shows. */
-const val WHATS_NEW_VERSION = 4
+const val WHATS_NEW_VERSION = 5
 
 private class Page(val icon: ImageVector, val title: String, val text: String)
 
@@ -94,17 +94,17 @@ fun WelcomeScreen(onDone: (setUpLock: Boolean) -> Unit) {
     }
 }
 
-/** Shown once after updating to 2.0. */
+/** Shown once after updating to 2.1. */
 @Composable
 fun WhatsNewScreen(onDone: () -> Unit) {
     val items = remember {
         listOf(
-            Page(TazIcons.Autofill, "Autofill", "Fill logins in apps and browsers, save new ones, and get the two-factor code filled in too. Settings → Autofill."),
-            Page(TazIcons.Timer, "Two-factor codes", "Add a site's QR code to a login, or import everything from Google Authenticator. All codes: Settings → Two-factor codes."),
-            Page(TazIcons.Import, "Move in easily", "Import from Chrome, Firefox, Bitwarden, KeePass, 1Password, Proton Pass and more."),
-            Page(TazIcons.Lock, "More protection", "Files are now encrypted, items can have their own lock, and there's a duress passcode, lock on screen off and a disguised icon."),
-            Page(TazIcons.Calendar, "Automatic backups and reminders", "Encrypted backups on a schedule, reminders for notes, expiring cards and old passwords."),
-            Page(TazIcons.Camera, "Capture into the vault", "Take photos and videos, scan documents to PDF and record voice notes without them ever touching your gallery.")
+            Page(TazIcons.Notes, "A calmer look", "Notes, Passwords and Files now show just a title, one search bar and your things. Sort, filters and view are behind the button in the search bar."),
+            Page(TazIcons.Folder, "Folders inside folders", "Folders show what they hold. Use a folder's ⋯ menu for New subfolder, Rename, Move and Delete, or tap New inside any folder."),
+            Page(TazIcons.Grid, "List or grid", "See notes as coloured cards and files as image previews. Previews are made in memory only and forgotten when TAZ locks."),
+            Page(TazIcons.Undo, "Undo instead of \"are you sure\"", "Moved or trashed something by mistake? Tap Undo. Actions for selected items now sit at the bottom, within thumb reach."),
+            Page(TazIcons.Shield, "Tools where you need them", "Password health, the generator and two-factor codes are in the Passwords ⋯ menu. Settings is split into short sections."),
+            Page(TazIcons.Info, "Coming from 1.2?", "TAZ 2.0 added autofill, two-factor codes, import from other apps, encrypted files, automatic backups and capture into the vault.")
         )
     }
     Column(
@@ -114,7 +114,7 @@ fun WhatsNewScreen(onDone: () -> Unit) {
             .padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("What's new in TAZ 2.0", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(vertical = 16.dp))
+        Text("What's new in TAZ 2.1", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(vertical = 16.dp))
         Column(
             Modifier
                 .weight(1f)

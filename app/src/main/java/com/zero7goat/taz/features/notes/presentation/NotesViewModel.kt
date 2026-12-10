@@ -57,7 +57,9 @@ data class NotesUiState(
     /** The search text (trimmed), used to show why a note matched. Empty when not searching. */
     val query: String = "",
     /** Tags of each note, by id. */
-    val tags: Map<String, List<Tag>> = emptyMap()
+    val tags: Map<String, List<Tag>> = emptyMap(),
+    /** How many notes sit directly in each folder (null = top level), for folder cards. */
+    val itemsByFolder: Map<String?, Int> = emptyMap()
 )
 
 /** The note currently open in the editor. [noteId] is null when no editor is open. */
@@ -137,12 +139,27 @@ class NotesViewModel(
         currentFolderId.value = folderId
     }
 
-    fun createFolder(name: String) {
+    /** Creates a folder inside [parentId] (a subfolder), or at the top level when null. */
+    fun createFolder(name: String, parentId: String?) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
-        viewModelScope.launch {
-            folderRepository.createFolder(FolderModule.NOTES, trimmed, parentId = effectiveFolderId())
-        }
+        viewModelScope.launch { folderRepository.createFolder(FolderModule.NOTES, trimmed, parentId) }
+    }
+
+    /** Moves a folder with everything in it; never into itself or its own subfolders. */
+    fun moveFolder(folder: FolderEntity, parentId: String?) {
+        viewModelScope.launch { folderRepository.moveFolder(folder, parentId) }
+    }
+
+    /** Puts trashed notes back (Undo). */
+    fun restoreNotes(ids: Collection<String>) {
+        val targets = ids.toList()
+        viewModelScope.launch { targets.forEach { repository.restoreNote(it) } }
+    }
+
+    /** Moves each note back to the folder it was in (Undo). */
+    fun moveBack(previous: Map<String, String?>) {
+        viewModelScope.launch { previous.forEach { (id, folderId) -> repository.setFolder(id, folderId) } }
     }
 
     fun renameFolder(folder: FolderEntity, name: String) {
@@ -473,7 +490,8 @@ private fun buildUiState(
         hasContent = allNotes.isNotEmpty() || allFolders.isNotEmpty(),
         favoritesOnly = onlyFavorites,
         query = needle,
-        tags = tags
+        tags = tags,
+        itemsByFolder = allNotes.groupingBy { it.folderId }.eachCount()
     )
 }
 

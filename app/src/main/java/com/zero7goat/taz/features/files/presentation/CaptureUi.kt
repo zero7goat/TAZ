@@ -52,6 +52,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -91,12 +92,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** What can be added to Files. */
-enum class AddKind { IMPORT, PHOTO, VIDEO, SCAN, VOICE }
+enum class AddKind { IMPORT, PHOTO, VIDEO, SCAN, VOICE, FOLDER }
 
 /** The "+" sheet of Files: import from the phone, or capture straight into the vault. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddFileSheet(onPick: (AddKind) -> Unit, onDismiss: () -> Unit) {
+fun AddFileSheet(onPick: (AddKind) -> Unit, onDismiss: () -> Unit, folderLocation: String? = null) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Text(
@@ -110,6 +111,10 @@ fun AddFileSheet(onPick: (AddKind) -> Unit, onDismiss: () -> Unit) {
             SheetRow(TazIcons.Camera, "Record a video") { onPick(AddKind.VIDEO) }
             SheetRow(TazIcons.Page, "Scan a document (PDF)") { onPick(AddKind.SCAN) }
             SheetRow(TazIcons.Phone, "Record a voice note") { onPick(AddKind.VOICE) }
+            if (folderLocation != null) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                SheetRow(TazIcons.FolderPlus, "New folder in $folderLocation") { onPick(AddKind.FOLDER) }
+            }
         }
     }
 }
@@ -162,7 +167,7 @@ private fun permissionsFor(kind: AddKind): List<String> = when (kind) {
     AddKind.PHOTO, AddKind.SCAN -> listOf(Manifest.permission.CAMERA)
     AddKind.VIDEO -> listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
     AddKind.VOICE -> listOf(Manifest.permission.RECORD_AUDIO)
-    AddKind.IMPORT -> emptyList()
+    AddKind.IMPORT, AddKind.FOLDER -> emptyList()
 }
 
 // ---------- camera ----------

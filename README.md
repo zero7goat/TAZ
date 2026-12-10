@@ -26,6 +26,14 @@ No account. No cloud. No tracking. Everything stays on your phone.
 
 > TAZ is not on the Play Store. You can verify the download with the SHA-256 checksum published in each release.
 
+## New in 2.1
+- **A calmer look**: Notes, Passwords and Files show a title, one search bar and your things. Sort, filters and list or grid view sit behind the button in the search bar
+- **Folders inside folders**: folder cards show what they hold; each folder's ⋯ menu has New subfolder, Rename, Move and Delete, and New works inside any folder
+- **Grid view**: notes as coloured cards, files as image previews (made in memory only, never saved, forgotten when TAZ locks; items with their own lock never get a preview)
+- **Undo** after moving or trashing, and selection actions in a bar at the bottom
+- Password health, the generator and two-factor codes moved to the Passwords ⋯ menu; Settings is split into Security, Appearance, Passwords and autofill, Backup and transfer, and Organise
+- Sort order, view and "tags in the list" are remembered per page
+
 ## New in 2.0
 - **Autofill** in apps and browsers, with keyboard suggestions, remembered apps and two-factor codes filled in
 - **Two-factor codes (TOTP)**: scan a QR code, import from Google Authenticator, see all codes in one place
@@ -51,21 +59,21 @@ No account. No cloud. No tracking. Everything stays on your phone.
 - Tag notes, logins and files, several tags per item; tags show as compact chips in lists and details
 - Pick tags from a searchable list or create one on the spot; "Work", "work" and " WORK " are always the same tag
 - Add tags to many items at once from multi-select
-- Rename and delete tags in **Settings → Tags** (deleting a tag never deletes items)
+- Rename and delete tags in **Settings → Organise → Tags** (deleting a tag never deletes items)
 
 ### 📝 Notes
 - Rich notes with **Markdown-style formatting**, a formatting toolbar and a read-only preview mode
 - Insert **images** into notes (JPEG, PNG, WebP, GIF, up to 25 MB each)
 - **Colour-code** notes with 12 soft colours that stay readable in light, dark and AMOLED themes; the colour tints the note in the list and in the editor
 - **Pin** the important ones and mark **favourites**
-- Organise with **nested folders**
+- Organise with **folders inside folders**, shown as cards that say what they hold
 - **Search inside note text**: every word you type must appear somewhere in the title, description or text (any order). Results show a snippet around the match with your words in bold
 - Deleting a folder never deletes what's inside it; items move to the top level
 - **Custom fields** on notes (text, number, date, link, email, phone, hidden secret, yes/no), stored encrypted
 
 ### 🔑 Passwords
 - Store logins with service name, website, username, password and notes
-- **Categories**: Login, Wi-Fi, Bank account, Payment card, Identity document, Software license, Secure note and Other, each with suggested fields, plus **your own categories** (Settings → Login categories)
+- **Categories**: Login, Wi-Fi, Bank account, Payment card, Identity document, Software license, Secure note and Other, each with suggested fields, plus **your own categories** (Settings → Passwords and autofill → Login categories)
 - **Custom fields** of ten types: add, rename, reorder, change type (only when the value fits), hide, show with the eye icon, and copy each one. Sensitive fields are hidden by default, and the password generator works on any secret field
 - **Two-factor codes (TOTP)**: add a "Two-factor code" field and scan the site's QR code with the camera, read it from a screenshot, or paste the setup key. TAZ shows the live 6-digit code with a countdown, works with SHA-1/256/512, 6–8 digits and any period, and computes every code on the phone
 - Custom fields are encrypted with the same Keystore key as passwords and included in encrypted backups
@@ -97,7 +105,7 @@ No account. No cloud. No tracking. Everything stays on your phone.
 - Forgotten your passcode? An explicit *erase everything* reset lets you start fresh (there is no backdoor)
 
 ### 🪄 Autofill
-- Turn it on in **Settings → Autofill**: TAZ then fills usernames and passwords in other apps and in browsers
+- Turn it on in **Settings → Passwords and autofill**: TAZ then fills usernames and passwords in other apps and in browsers
 - Logins are matched by website (same site only, so look-alike domains never match) or by the app's name; you can also search all logins
 - When TAZ is locked, tapping a suggestion opens TAZ's lock screen first, using the same auto-lock rules as the app
 - After a sign-in, Android offers to **save the new login** or **update a changed password** (the old one is kept in the login, just in case)
@@ -109,12 +117,12 @@ No account. No cloud. No tracking. Everything stays on your phone.
 - **Export logins to CSV** in Bitwarden's layout, readable by most password managers. TAZ warns that the file isn't encrypted and asks for your passcode first
 
 ### 🗂️ Folders & selection
-- Create folders in one tap, including **nested folders**
-- **Long-press to select** several notes, logins or files, then **move** them with a folder picker that always shows the destination, or send them to the Trash
+- Create folders and **subfolders** from New or a folder's ⋯ menu, and **move folders** into other folders (never into themselves)
+- **Long-press to select** several notes, logins or files; Move, Trash and more appear in a bar at the bottom, with **Undo** afterwards
 - Deleting a folder never deletes what is inside: its contents move up one level
 
 ### 🗑️ Trash
-- Deleted notes, logins and files go to the **Trash** (Settings → Trash) and can be restored for **30 days**
+- Deleted notes, logins and files go to the **Trash** (Settings → Organise → Trash) and can be restored for **30 days**
 - Items are removed for good after 30 days, or earlier with *Delete* / *Empty trash*
 - Trashed items are not included in backups or spreadsheet exports
 
@@ -190,7 +198,7 @@ The crypto, backup format, lock policy and password generator are pure-JVM code 
 ## Important notes
 
 - **There is no recovery for a forgotten passcode or backup passphrase.** That is the price of having no cloud and no account. Keep your passphrase safe.
-- Files you store in the vault are kept in the app's private storage (protected by Android's app sandbox) but are not individually encrypted. Use encrypted backups when moving data.
+- Files you store in the vault are encrypted (since 2.0). Images inside notes are not encrypted yet. Use encrypted backups when moving data.
 - Back up regularly. Uninstalling the app or clearing its data deletes the vault.
 
 ## License

@@ -765,6 +765,68 @@ object TazIcons {
             }
         }
     }
+
+    /** Two-by-two tiles: the grid view. */
+    val Grid: ImageVector by lazy {
+        tazIcon("Grid") {
+            outline(1.8f) {
+                moveTo(4.5f, 4.5f); horizontalLineTo(10.5f); verticalLineTo(10.5f); horizontalLineTo(4.5f); close()
+                moveTo(13.5f, 4.5f); horizontalLineTo(19.5f); verticalLineTo(10.5f); horizontalLineTo(13.5f); close()
+                moveTo(4.5f, 13.5f); horizontalLineTo(10.5f); verticalLineTo(19.5f); horizontalLineTo(4.5f); close()
+                moveTo(13.5f, 13.5f); horizontalLineTo(19.5f); verticalLineTo(19.5f); horizontalLineTo(13.5f); close()
+            }
+        }
+    }
+
+    /** Stacked rows: the list view. */
+    val Rows: ImageVector by lazy {
+        tazIcon("Rows") {
+            outline(1.8f) {
+                moveTo(4.5f, 5f); horizontalLineTo(19.5f); verticalLineTo(10.5f); horizontalLineTo(4.5f); close()
+                moveTo(4.5f, 13.5f); horizontalLineTo(19.5f); verticalLineTo(19f); horizontalLineTo(4.5f); close()
+            }
+        }
+    }
+
+    /** Lines getting shorter, for sort order. */
+    val Sort: ImageVector by lazy {
+        tazIcon("Sort") {
+            outline(1.8f) {
+                moveTo(4f, 7f); horizontalLineTo(20f)
+                moveTo(7f, 12f); horizontalLineTo(17f)
+                moveTo(10f, 17f); horizontalLineTo(14f)
+            }
+        }
+    }
+
+    /** A painter's palette, for appearance settings. */
+    val Palette: ImageVector by lazy {
+        tazIcon("Palette") {
+            outline(1.8f) {
+                moveTo(12f, 3.5f)
+                arcTo(8.5f, 8.5f, 0f, false, false, 12f, 20.5f)
+                curveTo(13.4f, 20.5f, 13.8f, 19.4f, 13.2f, 18.4f)
+                curveTo(12.5f, 17.2f, 13.3f, 15.8f, 14.7f, 15.8f)
+                horizontalLineTo(16.5f)
+                arcTo(4f, 4f, 0f, false, false, 20.5f, 11.8f)
+                curveTo(20.5f, 7.2f, 16.7f, 3.5f, 12f, 3.5f)
+                close()
+                circle(8f, 11f, 1f)
+                circle(11f, 7.5f, 1f)
+                circle(15.5f, 8.5f, 1f)
+            }
+        }
+    }
+
+    /** A back arrow. */
+    val ArrowBack: ImageVector by lazy {
+        tazIcon("ArrowBack") {
+            outline(1.8f) {
+                moveTo(19f, 12f); horizontalLineTo(5f)
+                moveTo(11f, 6f); lineTo(5f, 12f); lineTo(11f, 18f)
+            }
+        }
+    }
 }
 
 private fun tazIcon(name: String, block: ImageVector.Builder.() -> Unit): ImageVector =

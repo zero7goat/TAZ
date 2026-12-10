@@ -12,7 +12,9 @@ data class CredentialListItem(
     val username: String,
     val isFavorite: Boolean,
     val category: String = Categories.LOGIN.key,
-    val isLocked: Boolean = false
+    val isLocked: Boolean = false,
+    val updatedAt: Long = 0L,
+    val createdAt: Long = 0L
 )
 
 /** A fully decrypted login. [toString] hides secrets so accidental logging cannot leak them. */

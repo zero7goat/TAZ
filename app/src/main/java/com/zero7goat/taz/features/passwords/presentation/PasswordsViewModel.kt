@@ -70,7 +70,9 @@ data class PasswordsUiState(
     val tags: Map<String, List<Tag>> = emptyMap(),
     val categories: List<LoginCategory> = Categories.builtIn,
     /** The category being filtered by, or null for all. */
-    val categoryFilter: String? = null
+    val categoryFilter: String? = null,
+    /** How many logins sit directly in each folder (null = top level), for folder cards. */
+    val itemsByFolder: Map<String?, Int> = emptyMap()
 )
 
 enum class EditorStatus { Closed, Loading, Ready, Unreadable }
@@ -233,12 +235,27 @@ class PasswordsViewModel(
         currentFolderId.value = folderId
     }
 
-    fun createFolder(name: String) {
+    /** Creates a folder inside [parentId] (a subfolder), or at the top level when null. */
+    fun createFolder(name: String, parentId: String?) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
-        viewModelScope.launch {
-            folderRepository.createFolder(FolderModule.PASSWORDS, trimmed, parentId = effectiveFolderId())
-        }
+        viewModelScope.launch { folderRepository.createFolder(FolderModule.PASSWORDS, trimmed, parentId) }
+    }
+
+    /** Moves a folder with everything in it; never into itself or its own subfolders. */
+    fun moveFolder(folder: FolderEntity, parentId: String?) {
+        viewModelScope.launch { folderRepository.moveFolder(folder, parentId) }
+    }
+
+    /** Puts trashed logins back (Undo). */
+    fun restoreCredentials(ids: Collection<String>) {
+        val targets = ids.toList()
+        viewModelScope.launch { targets.forEach { repository.restore(it) } }
+    }
+
+    /** Moves each login back to the folder it was in (Undo). */
+    fun moveBack(previous: Map<String, String?>) {
+        viewModelScope.launch { previous.forEach { (id, folderId) -> repository.setFolder(id, folderId) } }
     }
 
     fun renameFolder(folder: FolderEntity, name: String) {
@@ -351,7 +368,9 @@ class PasswordsViewModel(
                     username = if (row.isLocked) "" else repository.usernameFor(row),
                     isFavorite = row.isFavorite,
                     category = row.category,
-                    isLocked = row.isLocked
+                    isLocked = row.isLocked,
+                    updatedAt = row.updatedAt,
+                    createdAt = row.createdAt
                 )
             }
         }
@@ -367,7 +386,8 @@ class PasswordsViewModel(
             favoritesOnly = onlyFavorites,
             tags = tags,
             categories = allCategories,
-            categoryFilter = category
+            categoryFilter = category,
+            itemsByFolder = allRows.groupingBy { it.folderId }.eachCount()
         )
     }
 
