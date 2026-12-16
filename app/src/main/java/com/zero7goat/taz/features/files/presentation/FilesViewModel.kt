@@ -1,5 +1,6 @@
 package com.zero7goat.taz.features.files.presentation
 
+import androidx.room.withTransaction
 import com.zero7goat.taz.core.storage.FileAccess
 import com.zero7goat.taz.core.storage.VaultPaths
 import android.content.Context
@@ -65,7 +66,9 @@ data class ImportProgress(val current: Int, val total: Int)
 class FilesViewModel(
     private val repository: FileRepository,
     private val folderRepository: FolderRepository,
-    tagRepository: TagRepository? = null
+    tagRepository: TagRepository? = null,
+    /** Runs several writes as one, so the list refreshes once (a database transaction in the app). */
+    private val batch: suspend (suspend () -> Unit) -> Unit = { it() }
 ) : ViewModel() {
 
     private val query = MutableStateFlow(FilesQuery())
@@ -152,13 +155,13 @@ class FilesViewModel(
     /** Puts trashed files back (Undo). */
     fun restoreFiles(ids: Collection<String>) {
         val targets = ids.toList()
-        viewModelScope.launch { targets.forEach { repository.restore(it) } }
+        viewModelScope.launch { batch { targets.forEach { repository.restore(it) } } }
     }
 
     /** Moves each file back to the folder it was in (Undo). */
     fun moveBack(previous: Map<String, String?>) {
         viewModelScope.launch {
-            previous.forEach { (id, folderId) -> repository.getFile(id)?.let { repository.moveFile(it, folderId) } }
+            batch { previous.forEach { (id, folderId) -> repository.getFile(id)?.let { repository.moveFile(it, folderId) } } }
         }
     }
 
@@ -267,7 +270,7 @@ class FilesViewModel(
 
     /** Moves the files to the trash (restorable for 30 days). Stored copies stay until purged. */
     fun deleteFiles(files: List<FileEntity>) {
-        viewModelScope.launch { files.forEach { repository.delete(it) } }
+        viewModelScope.launch { batch { files.forEach { repository.delete(it) } } }
     }
 
     /**
@@ -275,11 +278,11 @@ class FilesViewModel(
      * (" (2)" style) even when two selected files share a name.
      */
     fun moveFiles(files: List<FileEntity>, folderId: String?) {
-        viewModelScope.launch { files.forEach { repository.moveFile(it, folderId) } }
+        viewModelScope.launch { batch { files.forEach { repository.moveFile(it, folderId) } } }
     }
 
     fun setFavorite(files: List<FileEntity>, isFavorite: Boolean) {
-        viewModelScope.launch { files.forEach { repository.setFavorite(it.id, isFavorite) } }
+        viewModelScope.launch { batch { files.forEach { repository.setFavorite(it.id, isFavorite) } } }
     }
 
     /** Creates a folder inside [parentId] right away and returns its id (used by the folder picker). */
@@ -302,7 +305,12 @@ class FilesViewModel(
                         cipher = FileAccess.cipher(),
                         appContext = appContext
                     )
-                    return FilesViewModel(repository, FolderRepository(database.folderDao()), TagRepository(database.tagDao())) as T
+                    return FilesViewModel(
+                        repository,
+                        FolderRepository(database.folderDao()),
+                        TagRepository(database.tagDao()),
+                        batch = { block -> database.withTransaction { block() } }
+                    ) as T
                 }
             }
         }

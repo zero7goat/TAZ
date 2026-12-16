@@ -38,15 +38,17 @@ class NoteRepository(
      * transaction as the note. Throws [FieldCipherException] if encryption fails; nothing is
      * written then.
      */
-    suspend fun save(note: NoteEntity, fields: List<CustomField>? = null): NoteEntity {
+    suspend fun save(note: NoteEntity, fields: List<CustomField>? = null, touch: Boolean = true): NoteEntity {
         val timestamp = now()
         val previous = noteDao.getById(note.id)
+        // Only a change to the text or fields counts as an edit; pin, favorite and colour keep the time.
+        val editedAt = if (touch || previous == null) timestamp else previous.updatedAt
         val toSave = note.copy(
             // The extra lock and the reminder are changed only by their own setters.
             isLocked = previous?.isLocked ?: note.isLocked,
             remindAt = previous?.remindAt ?: note.remindAt,
             createdAt = if (note.createdAt == 0L) timestamp else note.createdAt,
-            updatedAt = timestamp
+            updatedAt = editedAt
         )
         val fieldCipher = cipher
         if (fields == null || fieldCipher == null) {

@@ -59,6 +59,9 @@ import java.util.Date
 /** The ⋮ menu of the note editor: extra lock, reminder, version history and templates. */
 @Composable
 fun NoteMoreMenu(
+    isPinned: Boolean,
+    onTogglePin: () -> Unit,
+    onDelete: () -> Unit,
     lockAvailable: Boolean,
     isLocked: Boolean,
     remindAt: Long?,
@@ -72,6 +75,11 @@ fun NoteMoreMenu(
     Box {
         IconButton(onClick = { open = true }) { Icon(TazIcons.More, contentDescription = "More options") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(if (isPinned) "Unpin" else "Pin to top") },
+                leadingIcon = { Icon(if (isPinned) TazIcons.PinFilled else TazIcons.Pin, contentDescription = null) },
+                onClick = { open = false; onTogglePin() }
+            )
             if (lockAvailable) {
                 DropdownMenuItem(
                     text = { Text(if (isLocked) "Stop asking for passcode" else "Ask for passcode to open") },
@@ -105,6 +113,12 @@ fun NoteMoreMenu(
                 text = { Text("Save as template") },
                 leadingIcon = { Icon(TazIcons.Notes, contentDescription = null) },
                 onClick = { open = false; onSaveTemplate() }
+            )
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text("Delete") },
+                leadingIcon = { Icon(TazIcons.Trash, contentDescription = null) },
+                onClick = { open = false; onDelete() }
             )
         }
     }

@@ -54,6 +54,7 @@ import com.zero7goat.taz.core.ui.FolderDialog
 import com.zero7goat.taz.core.ui.FolderDialogs
 import com.zero7goat.taz.core.ui.FolderPickerSheet
 import com.zero7goat.taz.core.ui.LocalSnackbar
+import com.zero7goat.taz.core.security.ClipboardGuard
 import com.zero7goat.taz.core.ui.NewButton
 import com.zero7goat.taz.core.ui.PageMenuItem
 import com.zero7goat.taz.core.ui.PageOptionsSheet
@@ -133,6 +134,12 @@ fun PasswordsScreen(
     BackHandler(enabled = !selecting && inFolder) {
         viewModel.openFolder(state.path.getOrNull(state.path.size - 2)?.id)
     }
+    // Back with a search or filter on clears it first, instead of leaving the app.
+    BackHandler(enabled = !selecting && !state.isBrowsing) {
+        searchState.replaceAllText("")
+        viewModel.setFavoritesOnly(false)
+        viewModel.setCategoryFilter(null)
+    }
 
     val openFolder: (String?) -> Unit = { folderId ->
         searchState.replaceAllText("")
@@ -145,6 +152,33 @@ fun PasswordsScreen(
         viewModel.deleteCredentials(ids)
         selection = emptySet()
         scope.showUndo(snackbar, "${countLabel(ids.size)} moved to trash") { viewModel.restoreCredentials(ids) }
+    }
+
+    // Long-press one login, then copy its username or password without opening it. A login with
+    // its own lock must be opened first; the copy is cleared from the clipboard as usual.
+    fun copyActions(item: CredentialListItem?): List<SelectionAction> {
+        if (item == null) return emptyList()
+        fun copy(password: Boolean) {
+            selection = emptySet()
+            if (item.isLocked) {
+                scope.launch { snackbar?.showSnackbar("Open this login to copy from it") }
+                return
+            }
+            scope.launch {
+                val value = viewModel.secretFor(item.id, password)
+                val what = if (password) "Password" else "Username"
+                if (value.isNullOrEmpty()) {
+                    snackbar?.showSnackbar("$what is empty")
+                } else {
+                    ClipboardGuard.copySensitive(appContext, value)
+                    snackbar?.showSnackbar("$what copied")
+                }
+            }
+        }
+        return listOf(
+            SelectionAction("Copy username") { copy(password = false) },
+            SelectionAction("Copy password") { copy(password = true) }
+        )
     }
 
     Box(modifier = modifier) {
@@ -168,7 +202,7 @@ fun PasswordsScreen(
             )
             PageSearchBar(
                 state = searchState,
-                hint = "Search websites and tags",
+                hint = "Search names, usernames, sites",
                 filtersActive = state.favoritesOnly || activeCategory != null,
                 onOpenOptions = { showOptions = true }
             )
@@ -195,17 +229,23 @@ fun PasswordsScreen(
                             !state.isBrowsing -> EmptyState(
                                 icon = TazIcons.Search,
                                 title = "No matching logins",
-                                message = "Search looks at website addresses and tags. Try another word, or turn off the filters."
+                                message = "Search looks at names, usernames, websites and tags. Try another word, or turn off the filters.",
+                                actionLabel = "Clear search",
+                                onAction = { searchState.replaceAllText(""); viewModel.setFavoritesOnly(false); viewModel.setCategoryFilter(null) }
                             )
                             state.currentFolder != null -> EmptyState(
                                 icon = TazIcons.Folder,
                                 title = "This folder is empty",
-                                message = "Tap New to add a login or a subfolder here."
+                                message = "Add a login here, or a subfolder with New.",
+                                actionLabel = "New login",
+                                onAction = { onOpenCredential(UUID.randomUUID().toString()) }
                             )
                             else -> EmptyState(
                                 icon = TazIcons.Lock,
                                 title = "Add your first login",
-                                message = "Logins are encrypted and never leave this device."
+                                message = "Logins are encrypted and never leave this device.",
+                                actionLabel = "New login",
+                                onAction = { onOpenCredential(UUID.randomUUID().toString()) }
                             )
                         }
                     }
@@ -288,7 +328,7 @@ fun PasswordsScreen(
                 BarAction("Tags", TazIcons.Tag) { tagging = selection },
                 BarAction("Trash", TazIcons.Trash) { trash(selection) }
             ),
-            more = listOf(
+            more = copyActions(selectedItems.singleOrNull()) + listOf(
                 if (selectedItems.all { it.isFavorite }) {
                     SelectionAction("Remove from favorites") { viewModel.setFavorite(selection, false) }
                 } else {

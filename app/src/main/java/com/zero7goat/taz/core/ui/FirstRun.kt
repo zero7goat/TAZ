@@ -38,7 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /** The versionCode whose "What's new" this build shows. */
-const val WHATS_NEW_VERSION = 5
+const val WHATS_NEW_VERSION = 6
 
 private class Page(val icon: ImageVector, val title: String, val text: String)
 
@@ -99,12 +99,12 @@ fun WelcomeScreen(onDone: (setUpLock: Boolean) -> Unit) {
 fun WhatsNewScreen(onDone: () -> Unit) {
     val items = remember {
         listOf(
-            Page(TazIcons.Notes, "A calmer look", "Notes, Passwords and Files now show just a title, one search bar and your things. Sort, filters and view are behind the button in the search bar."),
-            Page(TazIcons.Folder, "Folders inside folders", "Folders show what they hold. Use a folder's ⋯ menu for New subfolder, Rename, Move and Delete, or tap New inside any folder."),
-            Page(TazIcons.Grid, "List or grid", "See notes as coloured cards and files as image previews. Previews are made in memory only and forgotten when TAZ locks."),
-            Page(TazIcons.Undo, "Undo instead of \"are you sure\"", "Moved or trashed something by mistake? Tap Undo. Actions for selected items now sit at the bottom, within thumb reach."),
-            Page(TazIcons.Shield, "Tools where you need them", "Password health, the generator and two-factor codes are in the Passwords ⋯ menu. Settings is split into short sections."),
-            Page(TazIcons.Info, "Coming from 1.2?", "TAZ 2.0 added autofill, two-factor codes, import from other apps, encrypted files, automatic backups and capture into the vault.")
+            Page(TazIcons.Notes, "Notes save as you type", "No more lost text. A quiet \"Saved\" in the editor confirms it. Pin, Delete, Lock and Reminder now sit in the ⋮ menu."),
+            Page(TazIcons.Search, "Search that finds things", "Passwords search now looks at names and usernames too. Back clears a search instead of closing TAZ."),
+            Page(TazIcons.Copy, "Copy without opening", "Long-press a login, then tap More to copy its username or password."),
+            Page(TazIcons.Checkbox, "Checklist progress", "Notes with checkboxes show how many are done, right in the list."),
+            Page(TazIcons.Check, "Faster and steadier", "Tabs switch instantly and keep their place. Moving or deleting many items at once no longer stutters, and many small bugs are fixed."),
+            Page(TazIcons.Info, "Coming from 2.0?", "TAZ 2.1 added subfolders, list or grid view, undo, and a calmer layout.")
         )
     }
     Column(
@@ -114,7 +114,7 @@ fun WhatsNewScreen(onDone: () -> Unit) {
             .padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("What's new in TAZ 2.1", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(vertical = 16.dp))
+        Text("What's new in TAZ 2.2", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(vertical = 16.dp))
         Column(
             Modifier
                 .weight(1f)

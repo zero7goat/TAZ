@@ -178,6 +178,14 @@ fun FilesScreen(
     BackHandler(enabled = !selecting && inFolder) {
         viewModel.openFolder(state.path.getOrNull(state.path.size - 2)?.id)
     }
+    // Back with a search or filter on clears it first, instead of leaving the app.
+    BackHandler(enabled = !selecting && !state.isBrowsing) {
+        searchState.replaceAllText("")
+        viewModel.setFavoritesOnly(false)
+        viewModel.setTypeFilter(null)
+        viewModel.setSizeFilter(SizeFilter.ANY)
+        viewModel.setDateFilter(DateFilter.ANY)
+    }
 
     // Opening a folder also clears any search or filter, so the folder's contents are shown.
     val openFolder: (String?) -> Unit = { folderId ->
@@ -276,17 +284,29 @@ fun FilesScreen(
                             !state.isBrowsing -> EmptyState(
                                 icon = TazIcons.Search,
                                 title = "No matching files",
-                                message = "Search looks at names, keywords, descriptions and folder names. Try other words or turn off the filters."
+                                message = "Search looks at names, keywords, descriptions and folder names. Try other words or turn off the filters.",
+                                actionLabel = "Clear search",
+                                onAction = {
+                                    searchState.replaceAllText("")
+                                    viewModel.setFavoritesOnly(false)
+                                    viewModel.setTypeFilter(null)
+                                    viewModel.setSizeFilter(SizeFilter.ANY)
+                                    viewModel.setDateFilter(DateFilter.ANY)
+                                }
                             )
                             state.currentFolder != null -> EmptyState(
                                 icon = TazIcons.Folder,
                                 title = "This folder is empty",
-                                message = "Tap New to add files or a subfolder here."
+                                message = "Add files here, or a subfolder with New.",
+                                actionLabel = "Add files",
+                                onAction = { addingFile = true }
                             )
                             else -> EmptyState(
                                 icon = TazIcons.File,
                                 title = "Add your first file",
-                                message = "Import documents and photos, or capture them straight into TAZ. Your original file is never changed."
+                                message = "Import documents and photos, or capture them straight into TAZ. Your original file is never changed.",
+                                actionLabel = "Add files",
+                                onAction = { addingFile = true }
                             )
                         }
                     }

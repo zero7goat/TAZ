@@ -106,6 +106,7 @@ import com.zero7goat.taz.core.ui.replaceAllText
 import com.zero7goat.taz.core.ui.showUndo
 import com.zero7goat.taz.features.notes.data.NoteEntity
 import com.zero7goat.taz.features.notes.domain.NoteSearch
+import com.zero7goat.taz.features.notes.domain.NoteChecklist
 import com.zero7goat.taz.features.tags.BulkTagSheet
 import java.util.UUID
 import kotlinx.coroutines.launch
@@ -148,6 +149,11 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier) {
     BackHandler(enabled = selecting) { selection = emptySet() }
     BackHandler(enabled = !selecting && inFolder) {
         viewModel.openFolder(state.path.getOrNull(state.path.size - 2)?.id)
+    }
+    // Back with a search or filter on clears it first, instead of leaving the app.
+    BackHandler(enabled = !selecting && !state.isBrowsing) {
+        searchState.replaceAllText("")
+        viewModel.setFavoritesOnly(false)
     }
 
     // Opening a folder also clears any search or filter, so the folder's contents are shown.
@@ -204,17 +210,23 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier) {
                             !state.isBrowsing -> EmptyState(
                                 icon = TazIcons.Search,
                                 title = "No matching notes",
-                                message = "Try other words, or turn off the Favorites filter."
+                                message = "Try other words, or turn off the Favorites filter.",
+                                actionLabel = "Clear search",
+                                onAction = { searchState.replaceAllText(""); viewModel.setFavoritesOnly(false) }
                             )
                             state.currentFolder != null -> EmptyState(
                                 icon = TazIcons.Folder,
                                 title = "This folder is empty",
-                                message = "Tap New to write a note or add a subfolder here."
+                                message = "Write a note here, or add a subfolder with New.",
+                                actionLabel = "New note",
+                                onAction = { onOpenNote(UUID.randomUUID().toString()) }
                             )
                             else -> EmptyState(
                                 icon = TazIcons.Notes,
                                 title = "Write your first note",
-                                message = "Ideas, lists and drafts. Everything stays on this device."
+                                message = "Ideas, lists and drafts. Everything stays on this device.",
+                                actionLabel = "New note",
+                                onAction = { onOpenNote(UUID.randomUUID().toString()) }
                             )
                         }
                     }
@@ -436,6 +448,8 @@ private fun LazyGridItemScope.NoteRow(
     val snippet = remember(note.description, note.body, state.query, note.isLocked) {
         if (note.isLocked) "Locked note" else NoteSearch.snippet(note.description, note.body, state.query)
     }
+    // A note with checkboxes shows how many are ticked. A locked note shows nothing of its text.
+    val checklist = remember(note.body, note.isLocked) { if (note.isLocked) null else NoteChecklist.progress(note.body) }
     val accent = noteColor(note.colorIndex)
     PageRow(
         selected = selected,
@@ -459,9 +473,9 @@ private fun LazyGridItemScope.NoteRow(
                 style = MaterialTheme.typography.titleMedium
             )
             val secondary = if (!state.isBrowsing) {
-                listOfNotNull(snippet, folderPathLabel(state.allFolders, note.folderId, "Notes")).joinToString("  ·  ")
+                listOfNotNull(checklist?.label, snippet?.takeIf { it.isNotBlank() }, folderPathLabel(state.allFolders, note.folderId, "Notes")).joinToString("  ·  ")
             } else {
-                snippet
+                listOfNotNull(checklist?.label, snippet?.takeIf { it.isNotBlank() }).joinToString("  ·  ")
             }
             if (!secondary.isNullOrEmpty()) {
                 Text(
@@ -496,6 +510,8 @@ private fun LazyGridItemScope.NoteCard(
     val snippet = remember(note.description, note.body, state.query, note.isLocked) {
         if (note.isLocked) "Locked note" else NoteSearch.snippet(note.description, note.body, state.query)
     }
+    // A note with checkboxes shows how many are ticked. A locked note shows nothing of its text.
+    val checklist = remember(note.body, note.isLocked) { if (note.isLocked) null else NoteChecklist.progress(note.body) }
     val shape = RoundedCornerShape(PageSpacing.cardRadius)
     val background = noteTint(note.colorIndex) ?: MaterialTheme.colorScheme.surfaceContainerLow
     Box(
@@ -544,6 +560,14 @@ private fun LazyGridItemScope.NoteCard(
                     maxLines = 6,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall
+                )
+            }
+            if (checklist != null) {
+                Text(
+                    text = checklist.label,
+                    modifier = Modifier.padding(top = 8.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium
                 )
             }
             if (!state.isBrowsing) {

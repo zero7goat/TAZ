@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.Crossfade
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -40,6 +40,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -243,6 +245,19 @@ fun AppNavigation(modifier: Modifier = Modifier) {
         else -> Screen.Shell
     }
 
+    // Tablets and wide landscape screens: the open note, login or file sits next to the list.
+    val wide = LocalConfiguration.current.screenWidthDp >= TWO_PANE_MIN_WIDTH_DP
+    // Side by side, tapping another login while one has unsaved typing asks first instead of dropping it.
+    var pendingLoginSwitch by remember { mutableStateOf<String?>(null) }
+    val openCredential: (String) -> Unit = { id ->
+        val open = editingCredentialId
+        if (wide && open != null && open != id && passwordsViewModel.hasUnsavedTyping()) {
+            pendingLoginSwitch = id
+        } else {
+            editingCredentialId = id
+        }
+    }
+
     val shellContent: @Composable () -> Unit = {
         ShellContent(
             shellStateHolder = shellStateHolder,
@@ -251,7 +266,7 @@ fun AppNavigation(modifier: Modifier = Modifier) {
             onSelectRoute = { currentPath = it.path },
             onOpenSearch = { showSearch = true },
             onOpenNote = { editingNoteId = it },
-            onOpenCredential = { editingCredentialId = it },
+            onOpenCredential = openCredential,
             onOpenFile = { viewingFileId = it },
             onOpenHealth = { showPasswordHealth = true },
             onOpenTrash = { showTrash = true },
@@ -262,9 +277,22 @@ fun AppNavigation(modifier: Modifier = Modifier) {
         )
     }
 
-    // Tablets and wide landscape screens: the open note, login or file sits next to the list.
-    val wide = LocalConfiguration.current.screenWidthDp >= TWO_PANE_MIN_WIDTH_DP
     if (wide && screen.depth == 2) {
+        pendingLoginSwitch?.let { target ->
+            AlertDialog(
+                onDismissRequest = { pendingLoginSwitch = null },
+                title = { Text("Discard changes?") },
+                text = { Text("The login you are editing has changes that are not saved.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pendingLoginSwitch = null
+                        passwordsViewModel.closeEditor()
+                        editingCredentialId = target
+                    }) { Text("Discard") }
+                },
+                dismissButton = { TextButton(onClick = { pendingLoginSwitch = null }) { Text("Keep editing") } }
+            )
+        }
         Row(modifier.fillMaxSize()) {
             Box(Modifier.width(LIST_PANE_WIDTH).fillMaxHeight()) { shellContent() }
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -390,55 +418,61 @@ private fun ShellContent(
     onOpenCodes: () -> Unit,
     showMessage: (String) -> Unit
 ) {
-                // Keeps list scroll position and search text while an editor is open.
-                shellStateHolder.SaveableStateProvider("shell") {
-                    CompositionLocalProvider(LocalOpenSearch provides onOpenSearch, LocalSnackbar provides snackbarHostState) {
-                    Scaffold(
-                        modifier = Modifier.fillMaxSize(),
-                        snackbarHost = { SnackbarHost(snackbarHostState) },
-                        bottomBar = {
-                            TazBottomBar(
-                                current = currentRoute,
-                                onSelect = onSelectRoute
-                            )
-                        }
-                    ) { innerPadding ->
-                        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                            ContentFrame {
-                                Crossfade(targetState = currentRoute, animationSpec = tween(150), label = "tab") { route ->
-                                    val screenModifier = Modifier.fillMaxSize()
-                                    when (route) {
-                                        Route.Notes -> NotesScreen(
-                                            onOpenNote = onOpenNote,
-                                            modifier = screenModifier
-                                        )
-                                        Route.Passwords -> PasswordsScreen(
-                                            onOpenCredential = onOpenCredential,
-                                            onOpenHealth = onOpenHealth,
-                                            onOpenCodes = onOpenCodes,
-                                            modifier = screenModifier
-                                        )
-                                        Route.Files -> FilesScreen(
-                                            onOpenFile = onOpenFile,
-                                            onMessage = showMessage,
-                                            modifier = screenModifier
-                                        )
-                                        Route.Settings -> SettingsScreen(
-                                            onMessage = showMessage,
-                                            onOpenTrash = onOpenTrash,
-                                            onOpenPasswordHealth = onOpenHealth,
-                                            onOpenTags = onOpenTags,
-                                            onOpenCategories = onOpenCategories,
-                                            onOpenCodes = onOpenCodes,
-                                            modifier = screenModifier
-                                        )
-                                    }
-                                }
+    val tabStateHolder = rememberSaveableStateHolder()
+    // Keeps list scroll position and search text while an editor is open.
+    shellStateHolder.SaveableStateProvider("shell") {
+        CompositionLocalProvider(LocalOpenSearch provides onOpenSearch, LocalSnackbar provides snackbarHostState) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                bottomBar = {
+                    TazBottomBar(
+                        current = currentRoute,
+                        onSelect = onSelectRoute
+                    )
+                }
+            ) { innerPadding ->
+                // Back on another tab goes to Notes first, like most apps. Each screen's own Back
+                // (leaving a folder, clearing a search) is composed later, so it still comes first.
+                BackHandler(enabled = currentRoute != Route.Notes) { onSelectRoute(Route.Notes) }
+                Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                    ContentFrame {
+                        // Tabs switch instantly, and each keeps its own scroll position and state.
+                        val route = currentRoute
+                        tabStateHolder.SaveableStateProvider(route.path) {
+                            val screenModifier = Modifier.fillMaxSize()
+                            when (route) {
+                                Route.Notes -> NotesScreen(
+                                    onOpenNote = onOpenNote,
+                                    modifier = screenModifier
+                                )
+                                Route.Passwords -> PasswordsScreen(
+                                    onOpenCredential = onOpenCredential,
+                                    onOpenHealth = onOpenHealth,
+                                    onOpenCodes = onOpenCodes,
+                                    modifier = screenModifier
+                                )
+                                Route.Files -> FilesScreen(
+                                    onOpenFile = onOpenFile,
+                                    onMessage = showMessage,
+                                    modifier = screenModifier
+                                )
+                                Route.Settings -> SettingsScreen(
+                                    onMessage = showMessage,
+                                    onOpenTrash = onOpenTrash,
+                                    onOpenPasswordHealth = onOpenHealth,
+                                    onOpenTags = onOpenTags,
+                                    onOpenCategories = onOpenCategories,
+                                    onOpenCodes = onOpenCodes,
+                                    modifier = screenModifier
+                                )
                             }
                         }
                     }
-                    }
                 }
+            }
+        }
+    }
 }
 
 /** How deep a screen sits: lists, then tools and search, then a single item. Decides the transition direction. */

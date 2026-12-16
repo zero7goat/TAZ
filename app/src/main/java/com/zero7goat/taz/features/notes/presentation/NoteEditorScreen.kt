@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalFoundationApi::class)
+@file:OptIn(ExperimentalFoundationApi::class, kotlinx.coroutines.FlowPreview::class)
 
 package com.zero7goat.taz.features.notes.presentation
 
@@ -90,6 +90,10 @@ import com.zero7goat.taz.core.ui.AnimatedIcon
 import com.zero7goat.taz.core.ui.replaceAllText
 import com.zero7goat.taz.features.notes.data.NoteImageStore
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
+import androidx.compose.runtime.snapshotFlow
 
 /**
  * Full-screen note editor. Changes are saved when the editor is left and when the app goes
@@ -188,7 +192,7 @@ private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onCl
     fun finish() {
         pushText()
         // A new note that is left empty is never saved, so it keeps no tags either.
-        val emptyNew = editor.isNewNote && titleState.text.isBlank() && descriptionState.text.isBlank() &&
+        val emptyNew = (editor.isNewNote || editor.startedNew) && titleState.text.isBlank() && descriptionState.text.isBlank() &&
             bodyState.text.isBlank() && editor.fields.none { it.value.isNotEmpty() && it.value != CustomFields.FALSE }
         if (emptyNew) tagsViewModel.setItemTags(TagTarget.NOTE, noteId, emptySet())
         viewModel.closeEditor()
@@ -200,6 +204,23 @@ private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onCl
         pushText()
         viewModel.saveDraft()
     }
+    // Saves as you type: the text is handed over after a short pause, then saved shortly after.
+    LaunchedEffect(Unit) {
+        snapshotFlow { Triple(titleState.text.toString(), descriptionState.text.toString(), bodyState.text.toString()) }
+            .drop(1)
+            .debounce(700)
+            .collect { pushText() }
+    }
+    LaunchedEffect(editor.isDirty) {
+        if (editor.isDirty) {
+            delay(800)
+            viewModel.saveDraft()
+        }
+    }
+    // Leaving without Back (another note opened next to the list) still keeps the latest text.
+    DisposableEffect(Unit) { onDispose { pushText() } }
+    val pending = editor.isDirty || titleState.text.toString() != editor.title ||
+        descriptionState.text.toString() != editor.description || bodyState.text.toString() != editor.body
 
     Column(
         modifier = Modifier
@@ -209,26 +230,34 @@ private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onCl
     ) {
         EditorTopBar(
             isPreview = previewing,
-            isPinned = editor.isPinned,
             isFavorite = editor.isFavorite,
+            savedHint = !previewing && !pending && !editor.isNewNote,
             onBack = { finish() },
             onTogglePreview = { previewing = !previewing },
-            onTogglePinned = viewModel::onPinToggle,
             onToggleFavorite = viewModel::onFavoriteToggle,
-            onDelete = {
-                if (editor.isNewNote) {
-                    viewModel.deleteCurrent()
-                    onClose()
-                } else {
-                    confirmDelete = true
-                }
-            },
             extras = {
                 NoteMoreMenu(
+                    isPinned = editor.isPinned,
+                    onTogglePin = viewModel::onPinToggle,
+                    onDelete = {
+                        pushText()
+                        if (editor.isNewNote) {
+                            // Never saved: nothing to confirm, and no tags are left behind.
+                            tagsViewModel.setItemTags(TagTarget.NOTE, noteId, emptySet())
+                            viewModel.deleteCurrent()
+                            onClose()
+                        } else {
+                            confirmDelete = true
+                        }
+                    },
                     lockAvailable = appLockOn,
                     isLocked = editor.isLocked,
                     remindAt = editor.remindAt,
-                    onToggleLock = { viewModel.setEditorLocked(!editor.isLocked) },
+                    onToggleLock = {
+                        // The text is handed over first, so a new note is saved and can be locked.
+                        pushText()
+                        viewModel.setEditorLocked(!editor.isLocked)
+                    },
                     onPickReminder = { pickingReminder = true },
                     onClearReminder = { viewModel.setEditorReminder(null) },
                     onHistory = { showingHistory = true },
@@ -406,6 +435,7 @@ private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onCl
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
+                    pushText()
                     viewModel.deleteCurrent()
                     onClose()
                 }) { Text("Delete") }
@@ -446,13 +476,11 @@ private fun NotePreview(
 @Composable
 private fun EditorTopBar(
     isPreview: Boolean,
-    isPinned: Boolean,
     isFavorite: Boolean,
+    savedHint: Boolean,
     onBack: () -> Unit,
     onTogglePreview: () -> Unit,
-    onTogglePinned: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onDelete: () -> Unit,
     extras: @Composable () -> Unit = {}
 ) {
     Row(
@@ -462,19 +490,19 @@ private fun EditorTopBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         BarButton(TazIcons.ChevronLeft, "Back", onBack)
+        // Notes save as you type; this quietly confirms it once everything typed is stored.
+        Text(
+            text = if (savedHint) "Saved" else "",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelMedium
+        )
         Spacer(Modifier.weight(1f))
         TextButton(onClick = onTogglePreview) { Text(if (isPreview) "Edit" else "Preview") }
-        BarButton(
-            icon = if (isPinned) TazIcons.PinFilled else TazIcons.Pin,
-            description = if (isPinned) "Unpin" else "Pin",
-            onClick = onTogglePinned
-        )
         BarButton(
             icon = if (isFavorite) TazIcons.StarFilled else TazIcons.Star,
             description = if (isFavorite) "Remove from favorites" else "Add to favorites",
             onClick = onToggleFavorite
         )
-        BarButton(TazIcons.Trash, "Delete", onDelete)
         extras()
     }
 }

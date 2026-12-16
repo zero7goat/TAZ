@@ -1,5 +1,6 @@
 package com.zero7goat.taz.features.passwords.presentation
 
+import androidx.room.withTransaction
 import android.content.Context
 import android.os.Bundle
 import androidx.compose.foundation.text.input.TextFieldState
@@ -168,7 +169,9 @@ class PasswordsViewModel(
     private val savedState: SavedStateHandle = SavedStateHandle(),
     private val draftCipher: FieldCipher? = null,
     categoryRepository: CategoryRepository? = null,
-    tagRepository: TagRepository? = null
+    tagRepository: TagRepository? = null,
+    /** Runs several writes as one, so the list refreshes once (a database transaction in the app). */
+    private val batch: suspend (suspend () -> Unit) -> Unit = { it() }
 ) : ViewModel() {
 
     /** Built-in categories followed by the user's own. */
@@ -250,12 +253,12 @@ class PasswordsViewModel(
     /** Puts trashed logins back (Undo). */
     fun restoreCredentials(ids: Collection<String>) {
         val targets = ids.toList()
-        viewModelScope.launch { targets.forEach { repository.restore(it) } }
+        viewModelScope.launch { batch { targets.forEach { repository.restore(it) } } }
     }
 
     /** Moves each login back to the folder it was in (Undo). */
     fun moveBack(previous: Map<String, String?>) {
-        viewModelScope.launch { previous.forEach { (id, folderId) -> repository.setFolder(id, folderId) } }
+        viewModelScope.launch { batch { previous.forEach { (id, folderId) -> repository.setFolder(id, folderId) } } }
     }
 
     fun renameFolder(folder: FolderEntity, name: String) {
@@ -286,17 +289,27 @@ class PasswordsViewModel(
     /** Moves the logins to the trash (restorable for 30 days), never erases them. */
     fun deleteCredentials(ids: Collection<String>) {
         val targets = ids.toList()
-        viewModelScope.launch { targets.forEach { repository.delete(it) } }
+        viewModelScope.launch { batch { targets.forEach { repository.delete(it) } } }
     }
+
+    /**
+     * Reads the username or password of one login for copying from the list. Null when it cannot
+     * be read. The caller must not use this for a login with its own lock that is not open.
+     */
+    suspend fun secretFor(id: String, password: Boolean): String? =
+        when (val result = repository.getDetail(id)) {
+            is DetailResult.Found -> if (password) result.detail.password else result.detail.username
+            else -> null
+        }
 
     fun moveCredentials(ids: Collection<String>, folderId: String?) {
         val targets = ids.toList()
-        viewModelScope.launch { targets.forEach { repository.setFolder(it, folderId) } }
+        viewModelScope.launch { batch { targets.forEach { repository.setFolder(it, folderId) } } }
     }
 
     fun setFavorite(ids: Collection<String>, isFavorite: Boolean) {
         val targets = ids.toList()
-        viewModelScope.launch { targets.forEach { repository.setFavorite(it, isFavorite) } }
+        viewModelScope.launch { batch { targets.forEach { repository.setFavorite(it, isFavorite) } } }
     }
 
     /** Creates a folder inside [parentId] right away and returns its id (used by the folder picker). */
@@ -325,6 +338,12 @@ class PasswordsViewModel(
         val category = filter.category
         val browsing = needle.isEmpty() && !onlyFavorites && category == null
 
+        // Usernames are decrypted (and cached by the repository) for the rows that may be shown.
+        // A login with its own lock shows nothing but its name until opened, so it has none here.
+        val usernames = HashMap<String, String>()
+        suspend fun usernameOf(row: CredentialListRow): String =
+            if (row.isLocked) "" else usernames.getOrPut(row.id) { repository.usernameFor(row) }
+
         val rows: List<CredentialListRow>
         val folders: List<FolderEntity>
         if (browsing) {
@@ -339,15 +358,25 @@ class PasswordsViewModel(
                 }
             }
         } else {
-            // This quick search looks at the website address, domain and tag names, on the plain
-            // columns before anything is decrypted. Search everything (the search screen) goes further.
-            folders = emptyList()
+            // This quick search looks at the name, address, domain, username and tags. Passwords
+            // and notes are never searched here. Search everything (the search screen) goes further.
+            folders = if (needle.isNotEmpty() && !onlyFavorites && category == null) {
+                allFolders.filter { it.name.contains(needle, ignoreCase = true) }
+            } else {
+                emptyList()
+            }
             rows = allRows.filter { row ->
                 (!onlyFavorites || row.isFavorite) &&
                     (category == null || row.category == category) &&
                     (needle.isEmpty() ||
-                        matchesCredentialSearch(row.websiteUrl, row.domain, needle) ||
-                        tags[row.id].orEmpty().any { it.name.contains(needle, ignoreCase = true) })
+                        matchesCredentialSearch(
+                            serviceName = row.serviceName,
+                            websiteUrl = row.websiteUrl,
+                            domain = row.domain,
+                            username = usernameOf(row),
+                            tagNames = tags[row.id].orEmpty().map { it.name },
+                            needle = needle
+                        ))
             }
         }
 
@@ -365,7 +394,7 @@ class PasswordsViewModel(
                     websiteUrl = row.websiteUrl,
                     domain = row.domain,
                     // A login with its own lock shows nothing but its name until opened.
-                    username = if (row.isLocked) "" else repository.usernameFor(row),
+                    username = usernameOf(row),
                     isFavorite = row.isFavorite,
                     category = row.category,
                     isLocked = row.isLocked,
@@ -668,7 +697,8 @@ class PasswordsViewModel(
                         createSavedStateHandle(),
                         cipher,
                         CategoryRepository(database.categoryDao()),
-                        TagRepository(database.tagDao())
+                        TagRepository(database.tagDao()),
+                        batch = { block -> database.withTransaction { block() } }
                     )
                 }
             }

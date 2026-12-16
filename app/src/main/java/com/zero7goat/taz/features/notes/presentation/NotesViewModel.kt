@@ -1,5 +1,6 @@
 package com.zero7goat.taz.features.notes.presentation
 
+import androidx.room.withTransaction
 import com.zero7goat.taz.core.storage.VaultPaths
 import android.content.Context
 import android.net.Uri
@@ -83,7 +84,11 @@ data class EditorUiState(
     /** Asks for the passcode again before the note opens. */
     val isLocked: Boolean = false,
     /** When the reminder notification is due (epoch ms), or null. */
-    val remindAt: Long? = null
+    val remindAt: Long? = null,
+    /** The text or fields changed (not just pin, favorite or colour), so the edit time moves. */
+    val contentDirty: Boolean = false,
+    /** The note was created in this editor session. If it ends up blank, it is not kept. */
+    val startedNew: Boolean = false
 ) {
     val isBlank: Boolean
         get() = title.isBlank() && description.isBlank() && body.isBlank() &&
@@ -95,7 +100,9 @@ class NotesViewModel(
     private val folderRepository: FolderRepository,
     private val appContext: Context,
     private val imageStore: NoteImageStore,
-    tagRepository: TagRepository? = null
+    tagRepository: TagRepository? = null,
+    /** Runs several writes as one, so the list refreshes once (a database transaction in the app). */
+    private val batch: suspend (suspend () -> Unit) -> Unit = { it() }
 ) : ViewModel() {
 
     private val tagsByNote: Flow<Map<String, List<Tag>>> =
@@ -154,12 +161,12 @@ class NotesViewModel(
     /** Puts trashed notes back (Undo). */
     fun restoreNotes(ids: Collection<String>) {
         val targets = ids.toList()
-        viewModelScope.launch { targets.forEach { repository.restoreNote(it) } }
+        viewModelScope.launch { batch { targets.forEach { repository.restoreNote(it) } } }
     }
 
     /** Moves each note back to the folder it was in (Undo). */
     fun moveBack(previous: Map<String, String?>) {
-        viewModelScope.launch { previous.forEach { (id, folderId) -> repository.setFolder(id, folderId) } }
+        viewModelScope.launch { batch { previous.forEach { (id, folderId) -> repository.setFolder(id, folderId) } } }
     }
 
     fun renameFolder(folder: FolderEntity, name: String) {
@@ -194,23 +201,23 @@ class NotesViewModel(
     /** Moves the notes to the trash (restorable for 30 days), never erases them. */
     fun deleteNotes(ids: Collection<String>) {
         val targets = ids.toList()
-        viewModelScope.launch { targets.forEach { repository.deleteNote(it) } }
+        viewModelScope.launch { batch { targets.forEach { repository.deleteNote(it) } } }
     }
 
     /** Moves the notes into [folderId], or to the top level when null. */
     fun moveNotes(ids: Collection<String>, folderId: String?) {
         val targets = ids.toList()
-        viewModelScope.launch { targets.forEach { repository.setFolder(it, folderId) } }
+        viewModelScope.launch { batch { targets.forEach { repository.setFolder(it, folderId) } } }
     }
 
     fun setFavorite(ids: Collection<String>, isFavorite: Boolean) {
         val targets = ids.toList()
-        viewModelScope.launch { targets.forEach { repository.setFavorite(it, isFavorite) } }
+        viewModelScope.launch { batch { targets.forEach { repository.setFavorite(it, isFavorite) } } }
     }
 
     fun setPinned(ids: Collection<String>, isPinned: Boolean) {
         val targets = ids.toList()
-        viewModelScope.launch { targets.forEach { repository.setPinned(it, isPinned) } }
+        viewModelScope.launch { batch { targets.forEach { repository.setPinned(it, isPinned) } } }
     }
 
     /** Creates a folder inside [parentId] right away and returns its id (used by the folder picker). */
@@ -246,6 +253,8 @@ class NotesViewModel(
             editorLock.withLock {
                 val current = _editor.value
                 if (current.noteId == noteId && current.isLoaded) return@withLock
+                // Another note is still open (side-by-side layout): keep its changes before switching.
+                if (current.noteId != null && current.isLoaded) finishLocked()
                 val existing = repository.getNote(noteId)
                 val loadedFields = if (existing != null) repository.loadFields(noteId) else NoteFieldsLoad.Ok(emptyList())
                 _editor.value = if (existing != null) {
@@ -271,7 +280,8 @@ class NotesViewModel(
                         noteId = noteId,
                         folderId = effectiveFolderId(),
                         isLoaded = true,
-                        isNewNote = true
+                        isNewNote = true,
+                        startedNew = true
                     )
                 }
             }
@@ -279,16 +289,16 @@ class NotesViewModel(
     }
 
     fun onTitleChange(value: String) =
-        updateEditor { if (it.title == value) it else it.copy(title = value, isDirty = true) }
+        updateEditor { if (it.title == value) it else it.copy(title = value, isDirty = true, contentDirty = true) }
 
     fun onDescriptionChange(value: String) =
-        updateEditor { if (it.description == value) it else it.copy(description = value, isDirty = true) }
+        updateEditor { if (it.description == value) it else it.copy(description = value, isDirty = true, contentDirty = true) }
 
     fun onBodyChange(value: String) =
-        updateEditor { if (it.body == value) it else it.copy(body = value, isDirty = true) }
+        updateEditor { if (it.body == value) it else it.copy(body = value, isDirty = true, contentDirty = true) }
 
     fun onFieldsChange(fields: List<CustomField>) =
-        updateEditor { if (!it.fieldsReadable || it.fields == fields) it else it.copy(fields = fields, isDirty = true) }
+        updateEditor { if (!it.fieldsReadable || it.fields == fields) it else it.copy(fields = fields, isDirty = true, contentDirty = true) }
 
     fun onColorChange(index: Int) =
         updateEditor { if (it.colorIndex == index) it else it.copy(colorIndex = index, isDirty = true) }
@@ -358,7 +368,7 @@ class NotesViewModel(
     fun closeEditor() {
         viewModelScope.launch {
             editorLock.withLock {
-                persistLocked()
+                finishLocked()
                 _editor.value = EditorUiState()
             }
         }
@@ -368,10 +378,26 @@ class NotesViewModel(
     fun deleteCurrent() {
         viewModelScope.launch {
             editorLock.withLock {
+                // Saved first, so the trash (and a restore from it) holds the latest text.
+                persistLocked()
                 _editor.value.noteId?.let { repository.deleteNote(it) }
                 _editor.value = EditorUiState()
             }
         }
+    }
+
+    /**
+     * Saves the open note when the editor is left. A note created in this session that has been
+     * emptied again (it may already have been saved while typing) is removed instead of kept blank.
+     */
+    private suspend fun finishLocked() {
+        val draft = _editor.value
+        val id = draft.noteId ?: return
+        if (draft.isLoaded && draft.startedNew && !draft.isNewNote && draft.isBlank) {
+            repository.purgeNote(id)
+            return
+        }
+        persistLocked()
     }
 
     private fun updateEditor(transform: (EditorUiState) -> EditorUiState) {
@@ -383,6 +409,7 @@ class NotesViewModel(
         val id = draft.noteId ?: return
         if (!draft.isLoaded || !draft.isDirty) return
         if (draft.isNewNote && draft.isBlank) return // never save an empty new note
+        val touch = draft.contentDirty || draft.isNewNote
 
         val saved = try {
             repository.save(
@@ -399,7 +426,8 @@ class NotesViewModel(
                     colorIndex = draft.colorIndex
                 ),
                 // Unreadable fields are left exactly as stored, never replaced.
-                fields = if (draft.fieldsReadable) draft.fields else null
+                fields = if (draft.fieldsReadable) draft.fields else null,
+                touch = touch
             )
         } catch (e: FieldCipherException) {
             // The key is unavailable: save the note itself and keep the stored fields as they were.
@@ -409,11 +437,12 @@ class NotesViewModel(
                     body = draft.body, createdAt = draft.createdAt, updatedAt = 0L, isFavorite = draft.isFavorite,
                     isPinned = draft.isPinned, colorIndex = draft.colorIndex
                 ),
-                fields = null
+                fields = null,
+                touch = touch
             )
         }
         _editor.update {
-            if (it.noteId == id) it.copy(isNewNote = false, isDirty = false, createdAt = saved.createdAt) else it
+            if (it.noteId == id) it.copy(isNewNote = false, isDirty = false, contentDirty = false, createdAt = saved.createdAt) else it
         }
     }
 
@@ -430,7 +459,8 @@ class NotesViewModel(
                         FolderRepository(database.folderDao()),
                         appContext,
                         images,
-                        TagRepository(database.tagDao())
+                        TagRepository(database.tagDao()),
+                        batch = { block -> database.withTransaction { block() } }
                     ) as T
                 }
             }
