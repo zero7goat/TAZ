@@ -93,7 +93,12 @@ private fun FolderPill(folder: FolderEntity, count: Int, enabled: Boolean, actio
                 .padding(start = 14.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(TazIcons.Folder, contentDescription = null, modifier = Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
+            Icon(
+                if (folder.isLocked) TazIcons.Lock else TazIcons.Folder,
+                contentDescription = if (folder.isLocked) "Locked folder" else null,
+                modifier = Modifier.size(18.dp),
+                tint = scheme.onSurfaceVariant
+            )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = folder.name,
@@ -112,6 +117,13 @@ private fun FolderPill(folder: FolderEntity, count: Int, enabled: Boolean, actio
             DropdownMenuItem(text = { Text("New subfolder") }, leadingIcon = { Icon(TazIcons.FolderPlus, null) }, onClick = { menuOpen = false; actions.onNewSubfolder(folder) })
             DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(TazIcons.Edit, null) }, onClick = { menuOpen = false; actions.onRename(folder) })
             DropdownMenuItem(text = { Text("Move") }, leadingIcon = { Icon(TazIcons.FolderMove, null) }, onClick = { menuOpen = false; actions.onMove(folder) })
+            if (actions.onToggleLock != null) {
+                DropdownMenuItem(
+                    text = { Text(if (folder.isLocked) "Remove lock" else "Lock folder") },
+                    leadingIcon = { Icon(TazIcons.Lock, null) },
+                    onClick = { menuOpen = false; actions.onToggleLock?.invoke(folder) }
+                )
+            }
             DropdownMenuItem(text = { Text("Delete folder") }, leadingIcon = { Icon(TazIcons.Trash, null) }, onClick = { menuOpen = false; actions.onDelete(folder) })
         }
     }

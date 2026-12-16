@@ -66,6 +66,8 @@ import com.zero7goat.taz.core.settings.ListPage
 import com.zero7goat.taz.core.settings.ViewOptions
 import com.zero7goat.taz.core.settings.ViewPrefs
 import com.zero7goat.taz.core.tags.TagTarget
+import com.zero7goat.taz.core.ui.FolderLockGate
+import com.zero7goat.taz.core.ui.rememberFolderLockActions
 import com.zero7goat.taz.core.ui.ActiveFilter
 import com.zero7goat.taz.core.ui.ActiveFilterRow
 import com.zero7goat.taz.core.ui.BarAction
@@ -137,6 +139,7 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier) {
     var moving by remember { mutableStateOf<Set<String>?>(null) }
     var tagging by remember { mutableStateOf<Set<String>?>(null) }
     var folderDialog by remember { mutableStateOf<FolderDialog?>(null) }
+    val folderLock = rememberFolderLockActions(state.allFolders) { folder, locked -> viewModel.setFolderLocked(folder, locked) }
     var showOptions by remember { mutableStateOf(false) }
 
     val notes = remember(state.notes, sort) { sortNotes(state.notes, sort) }
@@ -154,12 +157,14 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier) {
     BackHandler(enabled = !selecting && !state.isBrowsing) {
         searchState.replaceAllText("")
         viewModel.setFavoritesOnly(false)
+        viewModel.setArchiveOnly(false)
     }
 
     // Opening a folder also clears any search or filter, so the folder's contents are shown.
     val openFolder: (String?) -> Unit = { folderId ->
         searchState.replaceAllText("")
         viewModel.setFavoritesOnly(false)
+        viewModel.setArchiveOnly(false)
         viewModel.openFolder(folderId)
     }
     val toggle: (String) -> Unit = { id -> selection = if (id in selection) selection - id else selection + id }
@@ -167,6 +172,19 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier) {
         viewModel.deleteNotes(ids)
         selection = emptySet()
         scope.showUndo(snackbar, "${countLabel(ids.size, "note")} moved to trash") { viewModel.restoreNotes(ids) }
+    }
+    val archive: (Set<String>, Boolean) -> Unit = { ids, archived ->
+        viewModel.setArchived(ids, archived)
+        selection = emptySet()
+        val done = if (archived) "archived" else "moved back to Notes"
+        scope.showUndo(snackbar, "${countLabel(ids.size, "note")} $done") { viewModel.setArchived(ids, !archived) }
+    }
+
+    val archivedFromEditor by viewModel.archivedFromEditor.collectAsStateWithLifecycle()
+    LaunchedEffect(archivedFromEditor) {
+        val id = archivedFromEditor ?: return@LaunchedEffect
+        viewModel.clearArchivedFromEditor()
+        scope.showUndo(snackbar, "Note archived") { viewModel.setArchived(listOf(id), false) }
     }
 
     Box(modifier = modifier) {
@@ -187,11 +205,14 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier) {
             PageSearchBar(
                 state = searchState,
                 hint = if (inFolder) "Search all notes" else "Search notes",
-                filtersActive = state.favoritesOnly,
+                filtersActive = state.favoritesOnly || state.archiveOnly,
                 onOpenOptions = { showOptions = true }
             )
             ActiveFilterRow(
-                if (state.favoritesOnly) listOf(ActiveFilter("Favorites") { viewModel.setFavoritesOnly(false) }) else emptyList()
+                listOfNotNull(
+                    if (state.archiveOnly) ActiveFilter("Archived") { viewModel.setArchiveOnly(false) } else null,
+                    if (state.favoritesOnly) ActiveFilter("Favorites") { viewModel.setFavoritesOnly(false) } else null
+                )
             )
             Spacer(Modifier.height(4.dp))
 
@@ -200,6 +221,7 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier) {
                 modifier = Modifier.weight(1f),
                 resetKey = state.currentFolder?.id
             ) { key ->
+                FolderLockGate(state.allFolders, if (state.isBrowsing) state.currentFolder?.id else null) {
                 when {
                     key.loading -> Box(Modifier.fillMaxSize())
                     notes.isEmpty() && state.folders.isEmpty() -> Box(
@@ -207,12 +229,19 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier) {
                         contentAlignment = Alignment.Center
                     ) {
                         when {
+                            state.archiveOnly && state.archivedCount == 0 -> EmptyState(
+                                icon = TazIcons.Archive,
+                                title = "No archived notes",
+                                message = "Archive notes you want to keep but don't need every day. Long-press notes, then More → Archive.",
+                                actionLabel = "Back to notes",
+                                onAction = { viewModel.setArchiveOnly(false) }
+                            )
                             !state.isBrowsing -> EmptyState(
                                 icon = TazIcons.Search,
                                 title = "No matching notes",
                                 message = "Try other words, or turn off the Favorites filter.",
                                 actionLabel = "Clear search",
-                                onAction = { searchState.replaceAllText(""); viewModel.setFavoritesOnly(false) }
+                                onAction = { searchState.replaceAllText(""); viewModel.setFavoritesOnly(false); viewModel.setArchiveOnly(false) }
                             )
                             state.currentFolder != null -> EmptyState(
                                 icon = TazIcons.Folder,
@@ -220,6 +249,13 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier) {
                                 message = "Write a note here, or add a subfolder with New.",
                                 actionLabel = "New note",
                                 onAction = { onOpenNote(UUID.randomUUID().toString()) }
+                            )
+                            state.archivedCount > 0 -> EmptyState(
+                                icon = TazIcons.Archive,
+                                title = "No notes here",
+                                message = "${countLabel(state.archivedCount, "note")} ${if (state.archivedCount == 1) "is" else "are"} in the archive.",
+                                actionLabel = "Show archive",
+                                onAction = { viewModel.setArchiveOnly(true) }
                             )
                             else -> EmptyState(
                                 icon = TazIcons.Notes,
@@ -243,14 +279,16 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier) {
                             onNewSubfolder = { folderDialog = FolderDialog.Create(it.id) },
                             onRename = { folderDialog = FolderDialog.Rename(it) },
                             onMove = { folderDialog = FolderDialog.Move(it) },
-                            onDelete = { folderDialog = FolderDialog.Delete(it) }
+                            onDelete = { folder -> folderLock.guard(folder) { folderDialog = FolderDialog.Delete(folder) } },
+                            onToggleLock = if (folderLock.available) folderLock.toggle else null
                         )
                     )
                 }
             }
+            }
         }
         AnimatedVisibility(
-            visible = !selecting,
+            visible = !selecting && !state.archiveOnly,
             modifier = Modifier.align(Alignment.BottomEnd).padding(PageSpacing.edge),
             enter = scaleIn(tween(150)) + fadeIn(tween(150)),
             exit = scaleOut(tween(100)) + fadeOut(tween(100))
@@ -284,6 +322,11 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier) {
                     SelectionAction("Remove from favorites") { viewModel.setFavorite(selection, false) }
                 } else {
                     SelectionAction("Add to favorites") { viewModel.setFavorite(selection, true) }
+                },
+                if (state.archiveOnly) {
+                    SelectionAction("Unarchive") { archive(selection, false) }
+                } else {
+                    SelectionAction("Archive") { archive(selection, true) }
                 },
                 SelectionAction("Add tags") { tagging = selection }
             )
@@ -335,6 +378,12 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier) {
         PageOptionsSheet(onDismiss = { showOptions = false }) {
             SheetLabel("Show")
             SheetSwitch("Favorites only", state.favoritesOnly, viewModel::setFavoritesOnly, icon = TazIcons.Star)
+            SheetSwitch(
+                if (state.archivedCount > 0) "Archived notes (${state.archivedCount})" else "Archived notes",
+                state.archiveOnly,
+                viewModel::setArchiveOnly,
+                icon = TazIcons.Archive
+            )
             SheetSwitch("Tags in the list", options.showTags, { on -> scope.launch { viewPrefs.setShowTags(ListPage.NOTES, on) } }, icon = TazIcons.Tag)
             SheetDivider()
             SheetLabel("Sort by")

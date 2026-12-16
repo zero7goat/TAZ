@@ -35,7 +35,7 @@ import com.zero7goat.taz.features.passwords.data.CredentialEntity
         TagEntity::class, ItemTagEntity::class, CategoryEntity::class, NoteFieldsEntity::class,
         AppLinkEntity::class, NoteVersionEntity::class, NoteTemplateEntity::class, PasskeyEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class TazDatabase : RoomDatabase() {

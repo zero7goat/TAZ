@@ -70,6 +70,19 @@ class AppLockManager(
 
     private val mutex = Mutex()
 
+    /** When the lock screen was last shown fresh; wrong passcodes before this are reported. */
+    @Volatile
+    private var visitStartedAt: Long = wallClock()
+
+    private val _unlockAlert = MutableStateFlow<FailedUnlockLog.Alert?>(null)
+
+    /** Set after a real unlock when someone typed wrong passcodes while the owner was away. */
+    val unlockAlert: StateFlow<FailedUnlockLog.Alert?> = _unlockAlert.asStateFlow()
+
+    fun dismissUnlockAlert() {
+        _unlockAlert.value = null
+    }
+
     init {
         scope.launch { settings.settings.collect { timeout = it.autoLockTimeout } }
         scope.launch {
@@ -81,6 +94,7 @@ class AppLockManager(
                 PasscodeStore.Loaded.Unreadable
             }
             // A passcode that exists (even an unreadable one) means locked at start.
+            visitStartedAt = wallClock()
             _state.value = if (loaded is PasscodeStore.Loaded.None) LockState.Unlocked else LockState.Locked
         }
     }
@@ -99,6 +113,7 @@ class AppLockManager(
         val away = backgroundedAt?.let { monotonicClock() - it }
         backgroundedAt = null
         lastInteraction = monotonicClock()
+        if (_state.value == LockState.Locked) visitStartedAt = wallClock()
         if (away != null && isUnlockedWithLock() && LockPolicy.shouldLockOnReturn(timeout, away)) lockNow()
     }
 
@@ -114,6 +129,8 @@ class AppLockManager(
     fun lockNow() {
         if (hasPasscode.value) {
             _state.value = LockState.Locked
+            visitStartedAt = wallClock()
+            _unlockAlert.value = null
             _unlockedItems.value = emptySet()
         }
     }
@@ -155,6 +172,7 @@ class AppLockManager(
         if (hasPasscode.value) {
             VaultMode.enter(decoy = false)
             markUnlocked()
+            reportFailedUnlocks()
         }
     }
 
@@ -163,11 +181,12 @@ class AppLockManager(
      * [UnlockResult.Decoy] (the duress passcode) the decoy vault; the caller switches vaults.
      */
     suspend fun unlock(passcode: CharArray): UnlockResult {
-        val result = verify(passcode)
+        val result = verify(passcode, fromLockScreen = true)
         if (result == UnlockResult.Success || result == UnlockResult.Decoy) {
             // Switch vaults before anything is shown, so no frame of the other vault appears.
             VaultMode.enter(decoy = result == UnlockResult.Decoy)
             markUnlocked()
+            if (result == UnlockResult.Success) reportFailedUnlocks()
         }
         return result
     }
@@ -189,6 +208,20 @@ class AppLockManager(
     /** The wall-clock time until which attempts are refused, or 0. */
     suspend fun lockoutUntil(): Long = store.readFailures().lockedUntilMillis.takeIf { it > wallClock() } ?: 0L
 
+    /**
+     * After a real unlock: tells the owner about wrong passcodes typed before they came back, then
+     * forgets them. The decoy vault never shows this, so the duress passcode gives nothing away.
+     */
+    private fun reportFailedUnlocks() {
+        val since = visitStartedAt
+        scope.launch {
+            val times = try { store.readFailedUnlocks() } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+            if (times.isEmpty()) return@launch
+            _unlockAlert.value = FailedUnlockLog.alertFor(times, since)
+            store.clearFailedUnlocks()
+        }
+    }
+
     private fun markUnlocked() {
         lastInteraction = monotonicClock()
         _state.value = LockState.Unlocked
@@ -199,7 +232,7 @@ class AppLockManager(
      * Returns [UnlockResult.Decoy] for the duress passcode, and [UnlockResult.Wiped] once "erase
      * after N wrong passcodes" is on and that many wrong ones were entered in a row.
      */
-    suspend fun verify(passcode: CharArray): UnlockResult = withContext(Dispatchers.Default) {
+    suspend fun verify(passcode: CharArray, fromLockScreen: Boolean = false): UnlockResult = withContext(Dispatchers.Default) {
         mutex.withLock {
             try {
                 val failures = store.readFailures()
@@ -226,6 +259,7 @@ class AppLockManager(
                             }
                             val delay = LockoutPolicy.delayMillis(count)
                             store.writeFailures(count, if (delay > 0) now + delay else 0L)
+                            if (fromLockScreen) store.addFailedUnlock(now)
                             if (delay > 0) {
                                 UnlockResult.LockedOut(delay)
                             } else {
@@ -335,3 +369,9 @@ class AppLockManager(
         }
     }
 }
+
+/** Which locked folders are open, updated as TAZ locks and as folders are opened. */
+fun AppLockManager.folderAccess(): kotlinx.coroutines.flow.Flow<com.zero7goat.taz.core.database.FolderAccess> =
+    kotlinx.coroutines.flow.combine(hasPasscode, unlockedItems) { lockOn, opened ->
+        com.zero7goat.taz.core.database.FolderAccess(lockOn, opened)
+    }

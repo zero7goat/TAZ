@@ -76,3 +76,33 @@ class LockPolicyTest {
         assertFalse(PasscodeRules.isValid("".toCharArray()))
     }
 }
+
+class FailedUnlockLogTest {
+
+    @Test
+    fun keepsOnlyTheNewestTimes() {
+        var times = emptyList<Long>()
+        repeat(FailedUnlockLog.MAX_ENTRIES + 5) { times = FailedUnlockLog.append(times, it + 1L) }
+        assertEquals(FailedUnlockLog.MAX_ENTRIES, times.size)
+        assertEquals(FailedUnlockLog.MAX_ENTRIES + 5L, times.last())
+    }
+
+    @Test
+    fun roundTripsAndIgnoresJunk() {
+        assertEquals(listOf(5L, 9L), FailedUnlockLog.parse(FailedUnlockLog.format(listOf(5L, 9L))))
+        assertEquals(listOf(7L), FailedUnlockLog.parse("x,7,,-3"))
+        assertEquals(emptyList<Long>(), FailedUnlockLog.parse(null))
+    }
+
+    @Test
+    fun reportsOnlyAttemptsBeforeThisVisit() {
+        val alert = FailedUnlockLog.alertFor(listOf(100L, 200L, 900L), visitStartedAt = 500L)
+        assertEquals(FailedUnlockLog.Alert(count = 2, lastAtMillis = 200L), alert)
+    }
+
+    @Test
+    fun ownTyposJustNowAreNotReported() {
+        assertEquals(null, FailedUnlockLog.alertFor(listOf(600L, 700L), visitStartedAt = 500L))
+        assertEquals(null, FailedUnlockLog.alertFor(emptyList(), visitStartedAt = 500L))
+    }
+}

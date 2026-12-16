@@ -190,7 +190,7 @@ class BackupService(
         fun folderIn(folderId: String?, module: String) = folderId?.takeIf { moduleOf[it] == module }
         return BackupContents(
             folders = snapshot.folders.map {
-                FolderRecord(it.id, it.module, it.name, it.parentId?.takeIf { p -> moduleOf[p] == it.module }, it.createdAt)
+                FolderRecord(it.id, it.module, it.name, it.parentId?.takeIf { p -> moduleOf[p] == it.module }, it.createdAt, it.isLocked)
             },
             notes = snapshot.notes.map {
                 NoteRecord(
@@ -198,7 +198,7 @@ class BackupService(
                     description = it.description, body = it.body, createdAt = it.createdAt,
                     updatedAt = it.updatedAt, isFavorite = it.isFavorite, isPinned = it.isPinned,
                     colorIndex = it.colorIndex, fields = noteFields[it.id].orEmpty(),
-                    isLocked = it.isLocked, remindAt = it.remindAt
+                    isLocked = it.isLocked, remindAt = it.remindAt, archivedAt = it.archivedAt
                 )
             },
             credentials = logins.map {
@@ -333,7 +333,7 @@ class BackupService(
                         database.fileDao().deleteAll()
                         database.folderDao().deleteAll()
                         database.folderDao().insertAll(parentsFirst(contents.folders).map {
-                            FolderEntity(it.id, it.module, it.name, it.parentId, it.createdAt)
+                            FolderEntity(it.id, it.module, it.name, it.parentId, it.createdAt, it.isLocked)
                         })
                         database.noteDao().insertAll(contents.notes.map { it.toEntity() })
                         database.noteDao().insertAllFields(noteFieldEntities)
@@ -448,7 +448,7 @@ private fun CredentialRecord.toDetail() = CredentialDetail(
 private fun NoteRecord.toEntity() = NoteEntity(
     id = id, folderId = folderId, title = title, description = description, body = body,
     createdAt = createdAt, updatedAt = updatedAt, isFavorite = isFavorite, isPinned = isPinned,
-    colorIndex = colorIndex, isLocked = isLocked, remindAt = remindAt
+    colorIndex = colorIndex, isLocked = isLocked, remindAt = remindAt, archivedAt = archivedAt
 )
 
 /** The stored path is always rebuilt from the id, never taken from the backup. */

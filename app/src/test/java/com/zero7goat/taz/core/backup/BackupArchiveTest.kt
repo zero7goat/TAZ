@@ -32,7 +32,7 @@ class BackupArchiveTest {
     private fun sampleContents(withMissingImage: Boolean = false) = BackupContents(
         folders = listOf(
             FolderRecord("f-root", "NOTES", "Work", null, 1L),
-            FolderRecord("f-child", "NOTES", "Projects ✨", "f-root", 2L),
+            FolderRecord("f-child", "NOTES", "Projects ✨", "f-root", 2L, isLocked = true),
             FolderRecord("f-files", "FILES", "Scans", null, 3L),
             FolderRecord("f-logins", "PASSWORDS", "Banking", null, 4L)
         ),

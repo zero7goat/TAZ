@@ -94,6 +94,7 @@ private sealed interface SettingsDialog {
     data object AppIconChoice : SettingsDialog
     data object RemindersChoice : SettingsDialog
     data object ReceiveLogin : SettingsDialog
+    data object NewPhone : SettingsDialog
 }
 
 private fun ThemeMode.label() = when (this) {
@@ -357,6 +358,8 @@ fun SettingsScreen(
         if (section == SettingsSection.BACKUP) {
             SectionHeader(SettingsSection.BACKUP) { section = null }
             SectionLabel("Backup")
+            SettingRow("Move to a new phone", "A short guide", icon = TazIcons.Phone) { dialog = SettingsDialog.NewPhone }
+            RowDivider()
             SettingRow("Back up to a file", null, enabled = !busy, icon = TazIcons.Backup) {
                 scope.launch {
                     val unreadable = viewModel.prepareBackup()
@@ -500,6 +503,20 @@ fun SettingsScreen(
                 viewModel.cancelRestore()
                 dialog = null
             }
+        )
+        SettingsDialog.NewPhone -> NewPhoneGuideDialog(
+            onBackUp = {
+                dialog = null
+                scope.launch {
+                    val unreadable = viewModel.prepareBackup()
+                    dialog = if (unreadable > 0) SettingsDialog.UnreadableLogins(unreadable) else SettingsDialog.BackupPassphrase
+                }
+            },
+            onRestore = {
+                dialog = null
+                launchOrReport(onMessage) { pickRestore.launch(arrayOf("*/*")) }
+            },
+            onDismiss = { dialog = null }
         )
         SettingsDialog.ExportInfo -> ExportInfoDialog(
             onContinue = {

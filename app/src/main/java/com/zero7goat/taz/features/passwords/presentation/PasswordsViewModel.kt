@@ -1,5 +1,8 @@
 package com.zero7goat.taz.features.passwords.presentation
 
+import com.zero7goat.taz.core.database.FolderAccess
+import com.zero7goat.taz.core.security.folderAccess
+
 import androidx.room.withTransaction
 import android.content.Context
 import android.os.Bundle
@@ -171,7 +174,9 @@ class PasswordsViewModel(
     categoryRepository: CategoryRepository? = null,
     tagRepository: TagRepository? = null,
     /** Runs several writes as one, so the list refreshes once (a database transaction in the app). */
-    private val batch: suspend (suspend () -> Unit) -> Unit = { it() }
+    private val batch: suspend (suspend () -> Unit) -> Unit = { it() },
+    /** Which locked folders are open; search and filter results leave out what the others hold. */
+    folderAccess: Flow<FolderAccess> = flowOf(FolderAccess.OPEN)
 ) : ViewModel() {
 
     /** Built-in categories followed by the user's own. */
@@ -218,6 +223,11 @@ class PasswordsViewModel(
         categories
     ) { rows, folders, filter, tags, allCategories ->
         buildUiState(rows, folders, filter, tags, allCategories)
+    }.combine(folderAccess) { state, access ->
+        if (state.isBrowsing) state else state.copy(
+            items = state.items.filter { !access.hides(state.allFolders, it.folderId) },
+            folders = state.folders.filter { !access.hides(state.allFolders, it.parentId) }
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PasswordsUiState())
 
     fun onQueryChange(value: String) {
@@ -227,6 +237,11 @@ class PasswordsViewModel(
     /** Shows only entries of [key], across all folders. Null shows every category. */
     fun setCategoryFilter(key: String?) {
         categoryFilter.value = key
+    }
+
+    /** Locks or unlocks a folder: a locked one asks for the passcode before it opens. */
+    fun setFolderLocked(folder: FolderEntity, locked: Boolean) {
+        viewModelScope.launch { folderRepository.setLocked(folder.id, locked) }
     }
 
     fun setFavoritesOnly(value: Boolean) {
@@ -698,7 +713,8 @@ class PasswordsViewModel(
                         cipher,
                         CategoryRepository(database.categoryDao()),
                         TagRepository(database.tagDao()),
-                        batch = { block -> database.withTransaction { block() } }
+                        batch = { block -> database.withTransaction { block() } },
+                        folderAccess = com.zero7goat.taz.core.AppContainer.lockManager(appContext).folderAccess()
                     )
                 }
             }

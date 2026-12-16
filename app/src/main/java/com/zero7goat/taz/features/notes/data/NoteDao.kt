@@ -38,6 +38,9 @@ interface NoteDao {
     @Query("UPDATE notes SET remindAt = :remindAt WHERE id = :id")
     suspend fun setRemindAt(id: String, remindAt: Long?)
 
+    @Query("UPDATE notes SET archivedAt = :archivedAt WHERE id = :id")
+    suspend fun setArchived(id: String, archivedAt: Long?)
+
     /** Notes outside the trash with a reminder at or before [until]. */
     @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND remindAt IS NOT NULL AND remindAt <= :until")
     suspend fun remindersDue(until: Long): List<NoteEntity>

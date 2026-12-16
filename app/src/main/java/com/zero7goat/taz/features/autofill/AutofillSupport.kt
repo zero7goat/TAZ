@@ -1,5 +1,8 @@
 package com.zero7goat.taz.features.autofill
 
+import com.zero7goat.taz.core.database.FolderModule
+import com.zero7goat.taz.core.database.FolderTree
+
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.app.slice.Slice
@@ -49,10 +52,14 @@ class AutofillVault(context: Context) {
     private val database = TazDatabase.getInstance(context.applicationContext)
     val repository = CredentialRepository(database.credentialDao(), KeystoreFieldCipher())
 
-    suspend fun all(): List<AutofillEntry> =
-        repository.observeListRows().first().map { row ->
-            AutofillEntry(row.id, row.serviceName, row.domain, if (row.isLocked) "" else repository.usernameFor(row), row.isLocked)
+    suspend fun all(): List<AutofillEntry> {
+        val folders = database.folderDao().getByModule(FolderModule.PASSWORDS.name)
+        return repository.observeListRows().first().map { row ->
+            // A login in a locked folder is treated like a login with its own lock: passcode first.
+            val locked = row.isLocked || FolderTree.lockedBy(folders, row.folderId) { false } != null
+            AutofillEntry(row.id, row.serviceName, row.domain, if (locked) "" else repository.usernameFor(row), locked)
         }
+    }
 
     /**
      * Logins that fit, best first: for an app, the ones picked for it before come first, then

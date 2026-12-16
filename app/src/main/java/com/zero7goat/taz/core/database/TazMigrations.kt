@@ -189,8 +189,23 @@ object TazMigrations {
         }
     }
 
+    /**
+     * Version 9 (TAZ 2.4). Adds two columns: the note archive (null = not archived) and the folder
+     * lock (0 = not locked). Every existing note and folder keeps its values; no row is read or rewritten.
+     */
+    val MIGRATION_8_9_SQL: List<String> = listOf(
+        "ALTER TABLE `notes` ADD COLUMN `archivedAt` INTEGER",
+        "ALTER TABLE `folders` ADD COLUMN `isLocked` INTEGER NOT NULL DEFAULT 0"
+    )
+
+    val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_8_9_SQL.forEach { db.execSQL(it) }
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
-        MIGRATION_7_8
+        MIGRATION_7_8, MIGRATION_8_9
     )
 }

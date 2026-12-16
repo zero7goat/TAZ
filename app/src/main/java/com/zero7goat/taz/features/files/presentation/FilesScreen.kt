@@ -75,6 +75,8 @@ import com.zero7goat.taz.core.settings.ViewOptions
 import com.zero7goat.taz.core.settings.ViewPrefs
 import com.zero7goat.taz.core.storage.extensionOf
 import com.zero7goat.taz.core.tags.TagTarget
+import com.zero7goat.taz.core.ui.FolderLockGate
+import com.zero7goat.taz.core.ui.rememberFolderLockActions
 import com.zero7goat.taz.core.ui.ActiveFilter
 import com.zero7goat.taz.core.ui.ActiveFilterRow
 import com.zero7goat.taz.core.ui.BarAction
@@ -162,6 +164,7 @@ fun FilesScreen(
     var tagging by remember { mutableStateOf<Set<String>?>(null) }
     var fileToEdit by remember { mutableStateOf<FileEntity?>(null) }
     var folderDialog by remember { mutableStateOf<FolderDialog?>(null) }
+    val folderLock = rememberFolderLockActions(state.allFolders) { folder, locked -> viewModel.setFolderLocked(folder, locked) }
     var showOptions by remember { mutableStateOf(false) }
     var addingFile by remember { mutableStateOf(false) }
     var capturing by remember { mutableStateOf<AddKind?>(null) }
@@ -274,6 +277,7 @@ fun FilesScreen(
                 modifier = Modifier.weight(1f),
                 resetKey = state.currentFolder?.id
             ) { (loading, _, _) ->
+                FolderLockGate(state.allFolders, if (state.isBrowsing) state.currentFolder?.id else null) {
                 when {
                     loading -> Box(Modifier.fillMaxSize())
                     state.files.isEmpty() && state.folders.isEmpty() -> Box(
@@ -322,10 +326,12 @@ fun FilesScreen(
                             onNewSubfolder = { folderDialog = FolderDialog.Create(it.id) },
                             onRename = { folderDialog = FolderDialog.Rename(it) },
                             onMove = { folderDialog = FolderDialog.Move(it) },
-                            onDelete = { folderDialog = FolderDialog.Delete(it) }
+                            onDelete = { folder -> folderLock.guard(folder) { folderDialog = FolderDialog.Delete(folder) } },
+                            onToggleLock = if (folderLock.available) folderLock.toggle else null
                         )
                     )
                 }
+            }
             }
         }
         AnimatedVisibility(

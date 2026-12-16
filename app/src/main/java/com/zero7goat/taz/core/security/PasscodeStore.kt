@@ -78,6 +78,7 @@ class PasscodeStore(
             prefs[KEY_HASH] = encoder.encodeToString(wrapped)
             prefs.remove(KEY_FAILED)
             prefs.remove(KEY_LOCKED_UNTIL)
+            prefs.remove(KEY_FAILED_LOG)
         }
     }
 
@@ -134,7 +135,22 @@ class PasscodeStore(
         }
     }
 
+    // ---------- wrong passcodes on the lock screen (times only) ----------
+
+    suspend fun readFailedUnlocks(): List<Long> = FailedUnlockLog.parse(data.first()[KEY_FAILED_LOG])
+
+    suspend fun addFailedUnlock(atMillis: Long) {
+        dataStore.edit { prefs ->
+            prefs[KEY_FAILED_LOG] = FailedUnlockLog.format(FailedUnlockLog.append(FailedUnlockLog.parse(prefs[KEY_FAILED_LOG]), atMillis))
+        }
+    }
+
+    suspend fun clearFailedUnlocks() {
+        dataStore.edit { it.remove(KEY_FAILED_LOG) }
+    }
+
     private companion object {
+        val KEY_FAILED_LOG = stringPreferencesKey("failed_unlock_times")
         // DO NOT RENAME: existing user data depends on this exact value (see DataIdentityTest).
         const val AAD = "taz.passcode.v1"
         val KEY_SALT = stringPreferencesKey("passcode_salt")

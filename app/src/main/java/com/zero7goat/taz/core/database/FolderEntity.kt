@@ -1,5 +1,6 @@
 package com.zero7goat.taz.core.database
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -25,5 +26,8 @@ data class FolderEntity(
     val module: String,
     val name: String,
     val parentId: String? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** Asks for the passcode before the folder opens; its contents stay out of searches until then. */
+    @ColumnInfo(defaultValue = "0")
+    val isLocked: Boolean = false
 )

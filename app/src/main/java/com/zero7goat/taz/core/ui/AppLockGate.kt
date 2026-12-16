@@ -6,7 +6,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,7 +17,10 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zero7goat.taz.core.security.AppLockManager
+import com.zero7goat.taz.core.security.FailedUnlockLog
 import com.zero7goat.taz.core.security.LockState
+import java.text.DateFormat
+import java.util.Date
 
 /**
  * Shows the lock screen instead of [content] while locked, for every screen alike (Notes,
@@ -53,5 +59,27 @@ fun AppLockGate(
                 LockState.Unlocked -> stateHolder.SaveableStateProvider("app") { content() }
             }
         }
+        if (state == LockState.Unlocked) {
+            val alert by lock.unlockAlert.collectAsStateWithLifecycle()
+            alert?.let { FailedUnlockDialog(it, onDismiss = lock::dismissUnlockAlert) }
+        }
     }
+}
+
+/** Tells the owner that someone typed wrong passcodes while they were away. */
+@Composable
+private fun FailedUnlockDialog(alert: FailedUnlockLog.Alert, onDismiss: () -> Unit) {
+    val last = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(alert.lastAtMillis))
+    val times = if (alert.count == 1) "once" else "${alert.count} times"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Someone tried to open TAZ") },
+        text = {
+            Text(
+                "A wrong passcode was entered $times since you last unlocked TAZ.\n\nLast try: $last\n\n" +
+                    "If this wasn't you, think about changing your passcode in Settings → Security."
+            )
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } }
+    )
 }

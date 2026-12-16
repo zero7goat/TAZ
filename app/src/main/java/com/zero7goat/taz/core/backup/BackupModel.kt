@@ -14,7 +14,9 @@ data class FolderRecord(
     val module: String,
     val name: String,
     val parentId: String?,
-    val createdAt: Long
+    val createdAt: Long,
+    /** TAZ 2.4. Optional: older backups have no value, and older versions ignore it. */
+    val isLocked: Boolean = false
 )
 
 data class NoteRecord(
@@ -32,7 +34,9 @@ data class NoteRecord(
     val fields: List<CustomField> = emptyList(),
     /** Format version 3 (TAZ 2.0). */
     val isLocked: Boolean = false,
-    val remindAt: Long? = null
+    val remindAt: Long? = null,
+    /** TAZ 2.4. Optional: older backups have no value, and older versions ignore it. */
+    val archivedAt: Long? = null
 )
 
 class CredentialRecord(

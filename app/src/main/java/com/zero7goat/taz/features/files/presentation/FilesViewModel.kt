@@ -1,5 +1,8 @@
 package com.zero7goat.taz.features.files.presentation
 
+import com.zero7goat.taz.core.database.FolderAccess
+import com.zero7goat.taz.core.security.folderAccess
+
 import androidx.room.withTransaction
 import com.zero7goat.taz.core.storage.FileAccess
 import com.zero7goat.taz.core.storage.VaultPaths
@@ -68,7 +71,9 @@ class FilesViewModel(
     private val folderRepository: FolderRepository,
     tagRepository: TagRepository? = null,
     /** Runs several writes as one, so the list refreshes once (a database transaction in the app). */
-    private val batch: suspend (suspend () -> Unit) -> Unit = { it() }
+    private val batch: suspend (suspend () -> Unit) -> Unit = { it() },
+    /** Which locked folders are open; search and filter results leave out what the others hold. */
+    folderAccess: Flow<FolderAccess> = flowOf(FolderAccess.OPEN)
 ) : ViewModel() {
 
     private val query = MutableStateFlow(FilesQuery())
@@ -91,6 +96,11 @@ class FilesViewModel(
             query = currentQuery,
             tags = tags,
             itemsByFolder = files.groupingBy { it.folderId }.eachCount()
+        )
+    }.combine(folderAccess) { state, access ->
+        if (state.isBrowsing) state else state.copy(
+            files = state.files.filter { !access.hides(state.allFolders, it.folderId) },
+            folders = state.folders.filter { !access.hides(state.allFolders, it.parentId) }
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FilesUiState())
@@ -119,6 +129,11 @@ class FilesViewModel(
     // ---------- search, filters, folders ----------
 
     fun onQueryChange(text: String) = query.update { it.copy(text = text) }
+
+    /** Locks or unlocks a folder: a locked one asks for the passcode before it opens. */
+    fun setFolderLocked(folder: FolderEntity, locked: Boolean) {
+        viewModelScope.launch { folderRepository.setLocked(folder.id, locked) }
+    }
 
     fun setFavoritesOnly(value: Boolean) = query.update { it.copy(favoritesOnly = value) }
 
@@ -309,7 +324,8 @@ class FilesViewModel(
                         repository,
                         FolderRepository(database.folderDao()),
                         TagRepository(database.tagDao()),
-                        batch = { block -> database.withTransaction { block() } }
+                        batch = { block -> database.withTransaction { block() } },
+                        folderAccess = com.zero7goat.taz.core.AppContainer.lockManager(appContext).folderAccess()
                     ) as T
                 }
             }

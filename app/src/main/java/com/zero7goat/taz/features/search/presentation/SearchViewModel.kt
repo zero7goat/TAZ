@@ -1,5 +1,9 @@
 package com.zero7goat.taz.features.search.presentation
 
+import com.zero7goat.taz.core.database.FolderAccess
+import com.zero7goat.taz.core.security.folderAccess
+import kotlinx.coroutines.flow.flowOf
+
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -43,7 +47,11 @@ data class SearchUiState(
  * flow that the screen collects while it is shown, so the decrypted index disappears with it.
  * The query is not put into saved instance state.
  */
-class SearchViewModel(private val source: SearchIndexSource) : ViewModel() {
+class SearchViewModel(
+    private val source: SearchIndexSource,
+    /** Which locked folders are open; what the others hold is left out of the results. */
+    private val folderAccess: Flow<FolderAccess> = flowOf(FolderAccess.OPEN)
+) : ViewModel() {
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
@@ -73,9 +81,10 @@ class SearchViewModel(private val source: SearchIndexSource) : ViewModel() {
 
     @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
     fun results(): Flow<SearchUiState> =
-        combine(source.observe(), _query.debounce(80), _filters) { index, text, filter ->
+        combine(source.observe(), _query.debounce(80), _filters, folderAccess) { index, text, filter, access ->
             val now = System.currentTimeMillis()
             val all = VaultSearch.search(index.docs, text, filter.copy(types = emptySet()), now, index.parentOf)
+                .filter { !access.hides(index.folders, it.doc.folderId) }
             val hits = if (filter.types.isEmpty()) all else all.filter { it.doc.type in filter.types }
             SearchUiState(
                 index = index,
@@ -90,7 +99,12 @@ class SearchViewModel(private val source: SearchIndexSource) : ViewModel() {
         fun factory(context: Context): ViewModelProvider.Factory {
             val appContext = context.applicationContext
             return viewModelFactory {
-                initializer { SearchViewModel(SearchIndexSource(TazDatabase.getInstance(appContext), KeystoreFieldCipher())) }
+                initializer {
+                    SearchViewModel(
+                        SearchIndexSource(TazDatabase.getInstance(appContext), KeystoreFieldCipher()),
+                        com.zero7goat.taz.core.AppContainer.lockManager(appContext).folderAccess()
+                    )
+                }
             }
         }
     }

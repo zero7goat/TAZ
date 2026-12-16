@@ -47,6 +47,7 @@ class NoteRepository(
             // The extra lock and the reminder are changed only by their own setters.
             isLocked = previous?.isLocked ?: note.isLocked,
             remindAt = previous?.remindAt ?: note.remindAt,
+            archivedAt = previous?.archivedAt ?: note.archivedAt,
             createdAt = if (note.createdAt == 0L) timestamp else note.createdAt,
             updatedAt = editedAt
         )
@@ -107,6 +108,9 @@ class NoteRepository(
     suspend fun deleteTemplate(id: String) = history?.deleteTemplate(id)
 
     suspend fun setReminder(id: String, remindAt: Long?) = noteDao.setRemindAt(id, remindAt)
+
+    /** Archives the note at [archivedAt], or brings it back when null. Leaves the edit time alone. */
+    suspend fun setArchived(id: String, archivedAt: Long?) = noteDao.setArchived(id, archivedAt)
 
     suspend fun loadFields(id: String): NoteFieldsLoad = withContext(Dispatchers.Default) {
         val stored = noteDao.getFields(id) ?: return@withContext NoteFieldsLoad.Ok(emptyList())

@@ -42,5 +42,7 @@ data class NoteEntity(
     @ColumnInfo(defaultValue = "0")
     val isLocked: Boolean = false,
     /** When to show a reminder notification for this note (epoch ms), or null for none. */
-    val remindAt: Long? = null
+    val remindAt: Long? = null,
+    /** When the note was archived (epoch ms): hidden from the notes list but kept. Null if not archived. */
+    val archivedAt: Long? = null
 )

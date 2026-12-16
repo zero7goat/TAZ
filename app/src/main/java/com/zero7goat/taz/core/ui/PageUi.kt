@@ -418,7 +418,9 @@ class FolderActions(
     val onNewSubfolder: (FolderEntity) -> Unit,
     val onRename: (FolderEntity) -> Unit,
     val onMove: (FolderEntity) -> Unit,
-    val onDelete: (FolderEntity) -> Unit
+    val onDelete: (FolderEntity) -> Unit,
+    /** Locks or unlocks a folder; null hides the option (no app lock set). */
+    val onToggleLock: ((FolderEntity) -> Unit)? = null
 )
 
 /**

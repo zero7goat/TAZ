@@ -47,3 +47,32 @@ object PasscodeRules {
     fun isValid(passcode: CharArray): Boolean =
         passcode.size in MIN_LENGTH..MAX_LENGTH && passcode.all { it in '0'..'9' }
 }
+
+/**
+ * Wrong passcodes typed on the lock screen, kept as times only (never what was typed), so TAZ can
+ * say after the next unlock that someone tried to get in.
+ */
+object FailedUnlockLog {
+
+    const val MAX_ENTRIES = 20
+
+    /** What to tell the owner after unlocking. */
+    data class Alert(val count: Int, val lastAtMillis: Long)
+
+    fun parse(text: String?): List<Long> =
+        text.orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }.filter { it > 0 }
+
+    fun format(times: List<Long>): String = times.joinToString(",")
+
+    /** Adds [atMillis], keeping only the newest [MAX_ENTRIES]. */
+    fun append(times: List<Long>, atMillis: Long): List<Long> = (times + atMillis).takeLast(MAX_ENTRIES)
+
+    /**
+     * The attempts made before the owner came to the lock screen this time ([visitStartedAt]).
+     * Typos made just now, while unlocking, are the owner's own and are not reported.
+     */
+    fun alertFor(times: List<Long>, visitStartedAt: Long): Alert? {
+        val earlier = times.filter { it < visitStartedAt }
+        return if (earlier.isEmpty()) null else Alert(earlier.size, earlier.max())
+    }
+}

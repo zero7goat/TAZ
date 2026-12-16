@@ -39,10 +39,10 @@ No account. No cloud. No tracking. Everything stays on your phone.
 - **Two-factor codes (TOTP)**: scan a QR code, import from Google Authenticator, see all codes in one place
 - **Import** from Chrome, Firefox, Bitwarden, KeePass, 1Password, Proton Pass and Dashlane; **CSV export**
 - **Passkeys** on Android 14+ (experimental)
-- **Encrypted files**, photo location removed on import, per-item locks, duress passcode with a decoy vault, erase after wrong passcodes, lock on screen off, disguised app icon, Lock TAZ tile
+- **Encrypted files**, photo location removed on import, per-item and per-folder locks, duress passcode with a decoy vault, erase after wrong passcodes, alerts after wrong passcodes, lock on screen off, disguised app icon, Lock TAZ tile
 - **Password history**, passphrase and username generators, commonly-leaked check, duplicate finder and merge
 - **Automatic encrypted backups** to a folder you choose, and a printable emergency sheet
-- **Notes**: reminders, version history and templates; reminders for expiring cards and old passwords
+- **Notes**: reminders, version history, templates and an archive for notes you want out of the way; reminders for expiring cards and old passwords
 - **Capture into the vault**: photos, videos, document scans (PDF) and voice notes, plus a built-in media player
 - **Share a login by QR code** between two phones, a home-screen widget, tablet two-pane layout and wallpaper colours
 - Permissions: camera (QR codes, capture), microphone (voice notes, video) and notifications (reminders), each asked when first used. Internet is used **only** when you tap *Check for updates*
@@ -132,7 +132,7 @@ No account. No cloud. No tracking. Everything stays on your phone.
 ### 💾 Backup, restore & export
 - **Encrypted backup** to a single `.tazbackup` file, protected by a passphrase you choose
   (AES-256-GCM, key from PBKDF2-HMAC-SHA256, chunked & authenticated so tampering or truncation is detected)
-- Backups are **portable**: restore after a reinstall or on a new phone
+- Backups are **portable**: restore after a reinstall or on a new phone (Settings has a step-by-step "Move to a new phone" guide)
 - Backups include tags, categories and custom fields; backups made with TAZ 1.0 and 1.1 still restore
 - Restore safely: a damaged, incomplete or wrong-passphrase backup never changes your current data
 - **Export to spreadsheet (`.xlsx`)**: a readable index of your notes, files and login names/sites.

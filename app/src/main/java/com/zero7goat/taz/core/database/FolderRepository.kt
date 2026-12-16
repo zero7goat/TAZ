@@ -27,6 +27,8 @@ class FolderRepository(private val folderDao: FolderDao) {
         return folder
     }
 
+    suspend fun setLocked(folderId: String, locked: Boolean) = folderDao.setLocked(folderId, locked)
+
     suspend fun updateFolder(folder: FolderEntity) {
         folderDao.update(folder)
     }

@@ -239,6 +239,16 @@ private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onCl
                 NoteMoreMenu(
                     isPinned = editor.isPinned,
                     onTogglePin = viewModel::onPinToggle,
+                    isArchived = editor.isArchived,
+                    onToggleArchive = {
+                        pushText()
+                        if (editor.isArchived) {
+                            viewModel.setEditorArchived(false)
+                        } else {
+                            viewModel.setEditorArchived(true)
+                            finish()
+                        }
+                    },
                     onDelete = {
                         pushText()
                         if (editor.isNewNote) {

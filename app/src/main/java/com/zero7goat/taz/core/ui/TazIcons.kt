@@ -691,6 +691,17 @@ object TazIcons {
         }
     }
 
+    /** The note archive: a box with a lid and a handle slot. */
+    val Archive: ImageVector by lazy {
+        tazIcon("Archive") {
+            outline(1.8f) {
+                moveTo(3.5f, 4.5f); horizontalLineTo(20.5f); verticalLineTo(8.5f); horizontalLineTo(3.5f); close()
+                moveTo(5f, 8.5f); verticalLineTo(19.5f); horizontalLineTo(19f); verticalLineTo(8.5f)
+                moveTo(10f, 12f); horizontalLineTo(14f)
+            }
+        }
+    }
+
     /** Two-factor codes: a stopwatch. */
     val Timer: ImageVector by lazy {
         tazIcon("Timer") {

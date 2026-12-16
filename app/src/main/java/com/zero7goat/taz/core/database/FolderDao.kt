@@ -30,6 +30,9 @@ interface FolderDao {
     @Delete
     suspend fun delete(folder: FolderEntity)
 
+    @Query("UPDATE folders SET isLocked = :locked WHERE id = :id")
+    suspend fun setLocked(id: String, locked: Boolean)
+
     @Query("DELETE FROM folders WHERE id = :id")
     suspend fun deleteById(id: String)
 

@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.zero7goat.taz.core.database.FolderAccess
 import com.zero7goat.taz.core.database.FolderEntity
 import com.zero7goat.taz.core.database.FolderModule
 import com.zero7goat.taz.core.database.FolderRepository
@@ -14,6 +15,7 @@ import com.zero7goat.taz.core.database.TazDatabase
 import com.zero7goat.taz.core.fields.CustomField
 import com.zero7goat.taz.core.fields.CustomFields
 import com.zero7goat.taz.core.security.FieldCipherException
+import com.zero7goat.taz.core.security.folderAccess
 import com.zero7goat.taz.core.security.KeystoreFieldCipher
 import com.zero7goat.taz.core.tags.Tag
 import com.zero7goat.taz.core.tags.TagRepository
@@ -55,6 +57,10 @@ data class NotesUiState(
     val isLoading: Boolean = true,
     val hasContent: Boolean = false,
     val favoritesOnly: Boolean = false,
+    /** Showing the archive: only archived notes, across all folders. */
+    val archiveOnly: Boolean = false,
+    /** How many notes are archived (outside the trash). */
+    val archivedCount: Int = 0,
     /** The search text (trimmed), used to show why a note matched. Empty when not searching. */
     val query: String = "",
     /** Tags of each note, by id. */
@@ -85,6 +91,8 @@ data class EditorUiState(
     val isLocked: Boolean = false,
     /** When the reminder notification is due (epoch ms), or null. */
     val remindAt: Long? = null,
+    /** The note is in the archive. */
+    val isArchived: Boolean = false,
     /** The text or fields changed (not just pin, favorite or colour), so the edit time moves. */
     val contentDirty: Boolean = false,
     /** The note was created in this editor session. If it ends up blank, it is not kept. */
@@ -102,7 +110,9 @@ class NotesViewModel(
     private val imageStore: NoteImageStore,
     tagRepository: TagRepository? = null,
     /** Runs several writes as one, so the list refreshes once (a database transaction in the app). */
-    private val batch: suspend (suspend () -> Unit) -> Unit = { it() }
+    private val batch: suspend (suspend () -> Unit) -> Unit = { it() },
+    /** Which locked folders are open; search and filter results leave out what the others hold. */
+    folderAccess: Flow<FolderAccess> = flowOf(FolderAccess.OPEN)
 ) : ViewModel() {
 
     private val tagsByNote: Flow<Map<String, List<Tag>>> =
@@ -119,8 +129,10 @@ class NotesViewModel(
     private val favoritesOnly = MutableStateFlow(false)
     private val currentFolderId = MutableStateFlow<String?>(null)
 
-    private val filters = combine(query, favoritesOnly, currentFolderId) { text, onlyFavorites, folderId ->
-        Triple(text, onlyFavorites, folderId)
+    private val archiveOnly = MutableStateFlow(false)
+
+    private val filters = combine(query, favoritesOnly, currentFolderId, archiveOnly) { text, onlyFavorites, folderId, archive ->
+        ListFilters(text, onlyFavorites, folderId, archive)
     }
 
     val uiState: StateFlow<NotesUiState> = combine(
@@ -128,8 +140,13 @@ class NotesViewModel(
         folderRepository.observeFolders(FolderModule.NOTES),
         filters,
         tagsByNote
-    ) { notes, folders, (text, onlyFavorites, folderId), tags ->
-        buildUiState(notes, folders, text, onlyFavorites, folderId, tags)
+    ) { notes, folders, filters, tags ->
+        buildUiState(notes, folders, filters, tags)
+    }.combine(folderAccess) { state, access ->
+        if (state.isBrowsing) state else state.copy(
+            notes = state.notes.filter { !access.hides(state.allFolders, it.folderId) },
+            folders = state.folders.filter { !access.hides(state.allFolders, it.parentId) }
+        )
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NotesUiState())
 
@@ -137,8 +154,17 @@ class NotesViewModel(
         query.value = value
     }
 
+    /** Locks or unlocks a folder: a locked one asks for the passcode before it opens. */
+    fun setFolderLocked(folder: FolderEntity, locked: Boolean) {
+        viewModelScope.launch { folderRepository.setLocked(folder.id, locked) }
+    }
+
     fun setFavoritesOnly(value: Boolean) {
         favoritesOnly.value = value
+    }
+
+    fun setArchiveOnly(value: Boolean) {
+        archiveOnly.value = value
     }
 
     /** Shows the contents of [folderId], or the top level when null. */
@@ -220,6 +246,13 @@ class NotesViewModel(
         viewModelScope.launch { batch { targets.forEach { repository.setPinned(it, isPinned) } } }
     }
 
+    /** Archives the notes (hidden from the list, kept as they are), or brings them back. */
+    fun setArchived(ids: Collection<String>, archived: Boolean) {
+        val targets = ids.toList()
+        val at = if (archived) System.currentTimeMillis() else null
+        viewModelScope.launch { batch { targets.forEach { repository.setArchived(it, at) } } }
+    }
+
     /** Creates a folder inside [parentId] right away and returns its id (used by the folder picker). */
     suspend fun createFolderNow(name: String, parentId: String?): String? {
         val trimmed = name.trim()
@@ -273,7 +306,8 @@ class NotesViewModel(
                         isPinned = existing.isPinned,
                         colorIndex = existing.colorIndex,
                         isLocked = existing.isLocked,
-                        remindAt = existing.remindAt
+                        remindAt = existing.remindAt,
+                        isArchived = existing.archivedAt != null
                     )
                 } else {
                     EditorUiState(
@@ -333,6 +367,32 @@ class NotesViewModel(
                 _editor.update { if (it.noteId == id) it.copy(remindAt = remindAt) else it }
             }
             com.zero7goat.taz.core.reminders.Reminders.scheduleCheck(appContext)
+        }
+    }
+
+    private val _archivedFromEditor = MutableStateFlow<String?>(null)
+
+    /** A note just archived from its editor, so the list can offer Undo. Cleared once shown. */
+    val archivedFromEditor: StateFlow<String?> = _archivedFromEditor.asStateFlow()
+
+    fun clearArchivedFromEditor() {
+        _archivedFromEditor.value = null
+    }
+
+    /**
+     * Archives the open note (saving it first if new) or brings it back. Archiving then closes the
+     * editor, like leaving it.
+     */
+    fun setEditorArchived(archived: Boolean) {
+        viewModelScope.launch {
+            editorLock.withLock {
+                val id = _editor.value.noteId ?: return@withLock
+                persistLocked()
+                if (repository.getNote(id) == null) return@withLock
+                repository.setArchived(id, if (archived) System.currentTimeMillis() else null)
+                _editor.update { if (it.noteId == id) it.copy(isArchived = archived) else it }
+                if (archived) _archivedFromEditor.value = id
+            }
         }
     }
 
@@ -460,7 +520,8 @@ class NotesViewModel(
                         appContext,
                         images,
                         TagRepository(database.tagDao()),
-                        batch = { block -> database.withTransaction { block() } }
+                        batch = { block -> database.withTransaction { block() } },
+                        folderAccess = com.zero7goat.taz.core.AppContainer.lockManager(appContext).folderAccess()
                     ) as T
                 }
             }
@@ -468,18 +529,22 @@ class NotesViewModel(
     }
 }
 
+private data class ListFilters(val text: String, val favoritesOnly: Boolean, val folderId: String?, val archiveOnly: Boolean)
+
 private fun buildUiState(
-    allNotes: List<NoteEntity>,
+    everyNote: List<NoteEntity>,
     allFolders: List<FolderEntity>,
-    text: String,
-    onlyFavorites: Boolean,
-    folderId: String?,
+    filters: ListFilters,
     tags: Map<String, List<Tag>>
 ): NotesUiState {
+    val (text, onlyFavorites, folderId, archive) = filters
+    // Archived notes live only in the archive view; everywhere else they are left out.
+    val (archived, active) = everyNote.partition { it.archivedAt != null }
+    val allNotes = if (archive) archived else active
     val folderById = allFolders.associateBy { it.id }
     val current = folderId?.let { folderById[it] }
     val needle = text.trim()
-    val browsing = needle.isEmpty() && !onlyFavorites
+    val browsing = needle.isEmpty() && !onlyFavorites && !archive
 
     val notes: List<NoteEntity>
     val folders: List<FolderEntity>
@@ -495,7 +560,7 @@ private fun buildUiState(
             }
         }
     } else {
-        folders = if (needle.isNotEmpty() && !onlyFavorites) {
+        folders = if (needle.isNotEmpty() && !onlyFavorites && !archive) {
             allFolders.filter { it.name.contains(needle, ignoreCase = true) }
         } else {
             emptyList()
@@ -517,11 +582,13 @@ private fun buildUiState(
         path = path,
         isBrowsing = browsing,
         isLoading = false,
-        hasContent = allNotes.isNotEmpty() || allFolders.isNotEmpty(),
+        hasContent = active.isNotEmpty() || allFolders.isNotEmpty(),
         favoritesOnly = onlyFavorites,
+        archiveOnly = archive,
+        archivedCount = archived.size,
         query = needle,
         tags = tags,
-        itemsByFolder = allNotes.groupingBy { it.folderId }.eachCount()
+        itemsByFolder = active.groupingBy { it.folderId }.eachCount()
     )
 }
 

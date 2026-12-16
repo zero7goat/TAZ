@@ -418,7 +418,8 @@ class BackupArchiveReader(
             module = it.getString("module"),
             name = it.getString("name"),
             parentId = it.optStringOrNull("parentId"),
-            createdAt = it.getLong("createdAt")
+            createdAt = it.getLong("createdAt"),
+            isLocked = it.optBoolean("isLocked", false)
         )
     }
 
@@ -436,7 +437,8 @@ class BackupArchiveReader(
             colorIndex = it.getInt("colorIndex"),
             fields = parseFieldList(it),
             isLocked = it.optBoolean("isLocked", false),
-            remindAt = if (it.has("remindAt") && !it.isNull("remindAt")) it.getLong("remindAt") else null
+            remindAt = if (it.has("remindAt") && !it.isNull("remindAt")) it.getLong("remindAt") else null,
+            archivedAt = if (it.has("archivedAt") && !it.isNull("archivedAt")) it.getLong("archivedAt") else null
         )
     }
 
@@ -615,6 +617,7 @@ private fun foldersJson(folders: List<FolderRecord>): String = JSONArray().also 
                 .put("name", it.name)
                 .put("parentId", it.parentId ?: JSONObject.NULL)
                 .put("createdAt", it.createdAt)
+                .put("isLocked", it.isLocked)
         )
     }
 }.toString()
@@ -636,6 +639,7 @@ private fun notesJson(notes: List<NoteRecord>): String = JSONArray().also { arra
                 .put("fields", JSONArray(CustomFields.encode(it.fields)))
                 .put("isLocked", it.isLocked)
                 .put("remindAt", it.remindAt ?: JSONObject.NULL)
+                .put("archivedAt", it.archivedAt ?: JSONObject.NULL)
         )
     }
 }.toString()

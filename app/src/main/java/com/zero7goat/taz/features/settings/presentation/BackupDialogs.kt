@@ -298,3 +298,40 @@ fun TransferDialog(state: TransferState, onDismiss: () -> Unit) {
         )
     }
 }
+
+/**
+ * A step-by-step guide for moving TAZ to a new phone with an encrypted backup file. Nothing is
+ * sent anywhere: the user copies the file across themselves.
+ */
+@Composable
+fun NewPhoneGuideDialog(onBackUp: () -> Unit, onRestore: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Move to a new phone") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("TAZ has no account or cloud, so your data moves in one encrypted file that you carry over yourself.", style = MaterialTheme.typography.bodyMedium)
+                GuideStep(1, "On this phone", "Tap Back up now and choose a passphrase you will remember. Save the .tazbackup file somewhere you can reach, like Downloads.")
+                GuideStep(2, "Copy the file", "Move it to the new phone with a USB cable, Quick Share, an SD card or your computer. The file is encrypted, so only your passphrase can open it.")
+                GuideStep(3, "On the new phone", "Install TAZ, open Settings → Backup and transfer → Restore from a file (or tap Restore in this guide), pick the file and enter the passphrase.")
+                GuideStep(4, "Set it up again", "Turn on the app lock, fingerprint and autofill on the new phone. Passkeys stay tied to the old phone: add new ones on the websites that use them.")
+                Text("Keep TAZ on the old phone until you have checked that everything arrived.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = onBackUp) { Text("Back up now") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onRestore) { Text("Restore") }
+                TextButton(onClick = onDismiss) { Text("Close") }
+            }
+        }
+    )
+}
+
+@Composable
+private fun GuideStep(number: Int, title: String, text: String) {
+    Column {
+        Text("$number. $title", style = MaterialTheme.typography.titleSmall)
+        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+    }
+}

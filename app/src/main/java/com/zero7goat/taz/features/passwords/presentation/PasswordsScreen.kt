@@ -45,6 +45,8 @@ import com.zero7goat.taz.core.settings.ListPage
 import com.zero7goat.taz.core.settings.ViewOptions
 import com.zero7goat.taz.core.settings.ViewPrefs
 import com.zero7goat.taz.core.tags.TagTarget
+import com.zero7goat.taz.core.ui.FolderLockGate
+import com.zero7goat.taz.core.ui.rememberFolderLockActions
 import com.zero7goat.taz.core.ui.ActiveFilter
 import com.zero7goat.taz.core.ui.ActiveFilterRow
 import com.zero7goat.taz.core.ui.BarAction
@@ -119,6 +121,7 @@ fun PasswordsScreen(
     var moving by remember { mutableStateOf<Set<String>?>(null) }
     var tagging by remember { mutableStateOf<Set<String>?>(null) }
     var folderDialog by remember { mutableStateOf<FolderDialog?>(null) }
+    val folderLock = rememberFolderLockActions(state.allFolders) { folder, locked -> viewModel.setFolderLocked(folder, locked) }
     var showOptions by remember { mutableStateOf(false) }
     var showGenerator by remember { mutableStateOf(false) }
 
@@ -219,6 +222,7 @@ fun PasswordsScreen(
                 modifier = Modifier.weight(1f),
                 resetKey = state.currentFolder?.id
             ) { (loading, _, _) ->
+                FolderLockGate(state.allFolders, if (state.isBrowsing) state.currentFolder?.id else null) {
                 when {
                     loading -> Box(Modifier.fillMaxSize())
                     items.isEmpty() && state.folders.isEmpty() -> Box(
@@ -266,7 +270,8 @@ fun PasswordsScreen(
                                     onNewSubfolder = { folderDialog = FolderDialog.Create(it.id) },
                                     onRename = { folderDialog = FolderDialog.Rename(it) },
                                     onMove = { folderDialog = FolderDialog.Move(it) },
-                                    onDelete = { folderDialog = FolderDialog.Delete(it) }
+                                    onDelete = { folder -> folderLock.guard(folder) { folderDialog = FolderDialog.Delete(folder) } },
+                                    onToggleLock = if (folderLock.available) folderLock.toggle else null
                                 )
                             )
                             if (items.isNotEmpty()) gridLabel("label-logins", "Logins")
@@ -300,6 +305,7 @@ fun PasswordsScreen(
                         }
                     }
                 }
+            }
             }
         }
         AnimatedVisibility(

@@ -34,6 +34,22 @@ object FolderTree {
      * "2 folders · 5 notes", "1 login", or "Empty". [itemsByFolder] counts the items directly in
      * each folder; [itemNoun] is singular ("note"), made plural with an "s".
      */
+    /**
+     * The nearest locked folder that hides [folderId] (the folder itself or one above it) and has not
+     * been opened with the passcode yet ([isOpened]), or null if nothing hides it.
+     */
+    fun lockedBy(folders: List<FolderEntity>, folderId: String?, isOpened: (String) -> Boolean): FolderEntity? {
+        if (folderId == null) return null
+        val byId = folders.associateBy { it.id }
+        val seen = HashSet<String>()
+        var current = byId[folderId]
+        while (current != null && seen.add(current.id)) {
+            if (current.isLocked && !isOpened(current.id)) return current
+            current = current.parentId?.let { byId[it] }
+        }
+        return null
+    }
+
     /** How many entries [folderId] shows when opened: its subfolders plus the items directly in it. */
     fun entryCount(folders: List<FolderEntity>, folderId: String, itemsByFolder: Map<String?, Int>): Int =
         folders.count { it.parentId == folderId } + (itemsByFolder[folderId] ?: 0)

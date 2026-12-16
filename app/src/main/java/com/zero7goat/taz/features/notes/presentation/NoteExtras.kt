@@ -62,6 +62,8 @@ fun NoteMoreMenu(
     isPinned: Boolean,
     onTogglePin: () -> Unit,
     onDelete: () -> Unit,
+    isArchived: Boolean,
+    onToggleArchive: () -> Unit,
     lockAvailable: Boolean,
     isLocked: Boolean,
     remindAt: Long?,
@@ -113,6 +115,11 @@ fun NoteMoreMenu(
                 text = { Text("Save as template") },
                 leadingIcon = { Icon(TazIcons.Notes, contentDescription = null) },
                 onClick = { open = false; onSaveTemplate() }
+            )
+            DropdownMenuItem(
+                text = { Text(if (isArchived) "Unarchive" else "Archive") },
+                leadingIcon = { Icon(TazIcons.Archive, contentDescription = null) },
+                onClick = { open = false; onToggleArchive() }
             )
             HorizontalDivider()
             DropdownMenuItem(
