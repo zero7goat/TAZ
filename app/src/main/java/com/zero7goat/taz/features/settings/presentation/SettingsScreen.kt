@@ -55,6 +55,10 @@ import com.zero7goat.taz.core.backup.EmergencySheet
 import com.zero7goat.taz.core.transfer.ReceiveLoginQrDialog
 import com.zero7goat.taz.core.security.VaultMode
 import com.zero7goat.taz.core.reminders.Reminders
+import com.zero7goat.taz.core.update.AppUpdate
+import com.zero7goat.taz.core.update.UpdateController
+import com.zero7goat.taz.core.update.UpdateState
+import androidx.compose.runtime.LaunchedEffect
 import android.os.Build
 import com.zero7goat.taz.core.settings.FontSize
 import com.zero7goat.taz.core.settings.ThemeMode
@@ -191,6 +195,13 @@ fun SettingsScreen(
         else -> "Your passcode always works as well."
     }
 
+    val installedVersion = remember(context) { AppUpdate.installedVersion(context) }
+    LaunchedEffect(Unit) {
+        // A finished update leaves its downloaded file behind: remove it when nothing is in progress.
+        if (UpdateController.state.value == UpdateState.Idle) AppUpdate.clearDownloads(context)
+    }
+    UpdateDialog()
+
     BackHandler(enabled = section != null) { section = null }
     val scrollState = key(section) { rememberScrollState() }
 
@@ -206,8 +217,10 @@ fun SettingsScreen(
                 Spacer(Modifier.height(8.dp))
                 SettingRow("Lock now", null, icon = TazIcons.Lock) { viewModel.lock.lockNow() }
             }
+            Spacer(Modifier.height(8.dp))
+            SettingRow("Check for updates", "Version $installedVersion", icon = TazIcons.Import) { UpdateController.check(context) }
             Text(
-                text = "TAZ works fully offline.\nNo account, no cloud, no tracking.",
+                text = "TAZ works offline. No account, no cloud, no tracking.\nIt only goes online when you check for updates.",
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 32.dp),

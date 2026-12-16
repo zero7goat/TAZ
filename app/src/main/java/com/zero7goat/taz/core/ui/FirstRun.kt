@@ -38,7 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /** The versionCode whose "What's new" this build shows. */
-const val WHATS_NEW_VERSION = 6
+const val WHATS_NEW_VERSION = 7
 
 private class Page(val icon: ImageVector, val title: String, val text: String)
 
@@ -48,7 +48,7 @@ fun WelcomeScreen(onDone: (setUpLock: Boolean) -> Unit) {
     val pages = remember {
         listOf(
             Page(TazIcons.Shield, "Welcome to TAZ", "One private place for your notes, passwords, two-factor codes and files."),
-            Page(TazIcons.Lock, "Everything stays on this phone", "TAZ works fully offline. No account, no cloud, no tracking: it has no internet access at all. Your data is encrypted with a key that never leaves the phone."),
+            Page(TazIcons.Lock, "Everything stays on this phone", "TAZ works offline. No account, no cloud, no tracking. It only goes online if you tap Check for updates in Settings, and never sends your data. Your data is encrypted with a key that never leaves the phone."),
             Page(TazIcons.Backup, "Keep a backup", "Because nothing is in the cloud, a lost phone means lost data unless you keep a backup. Turn on automatic encrypted backups in Settings, and print the emergency sheet.")
         )
     }
@@ -94,17 +94,18 @@ fun WelcomeScreen(onDone: (setUpLock: Boolean) -> Unit) {
     }
 }
 
-/** Shown once after updating to 2.1. */
+/** Shown once after updating to 2.3. */
 @Composable
 fun WhatsNewScreen(onDone: () -> Unit) {
     val items = remember {
         listOf(
+            Page(TazIcons.Import, "Updates from Settings", "Tap Settings > Check for updates to get new versions of TAZ. Each download is checked before it installs, and your data stays as it is. TAZ only goes online when you tap it."),
             Page(TazIcons.Notes, "Notes save as you type", "No more lost text. A quiet \"Saved\" in the editor confirms it. Pin, Delete, Lock and Reminder now sit in the ⋮ menu."),
             Page(TazIcons.Search, "Search that finds things", "Passwords search now looks at names and usernames too. Back clears a search instead of closing TAZ."),
             Page(TazIcons.Copy, "Copy without opening", "Long-press a login, then tap More to copy its username or password."),
             Page(TazIcons.Checkbox, "Checklist progress", "Notes with checkboxes show how many are done, right in the list."),
             Page(TazIcons.Check, "Faster and steadier", "Tabs switch instantly and keep their place. Moving or deleting many items at once no longer stutters, and many small bugs are fixed."),
-            Page(TazIcons.Info, "Coming from 2.0?", "TAZ 2.1 added subfolders, list or grid view, undo, and a calmer layout.")
+            Page(TazIcons.Info, "Coming from 2.1 or older?", "Autosave, smarter search, quick copy and checklist progress arrived in 2.2 with many bug fixes. 2.1 added subfolders, list or grid view and undo.")
         )
     }
     Column(
@@ -114,7 +115,7 @@ fun WhatsNewScreen(onDone: () -> Unit) {
             .padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("What's new in TAZ 2.2", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(vertical = 16.dp))
+        Text("What's new in TAZ 2.3", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(vertical = 16.dp))
         Column(
             Modifier
                 .weight(1f)

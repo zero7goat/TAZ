@@ -45,7 +45,7 @@ No account. No cloud. No tracking. Everything stays on your phone.
 - **Notes**: reminders, version history and templates; reminders for expiring cards and old passwords
 - **Capture into the vault**: photos, videos, document scans (PDF) and voice notes, plus a built-in media player
 - **Share a login by QR code** between two phones, a home-screen widget, tablet two-pane layout and wallpaper colours
-- Permissions: camera (QR codes, capture), microphone (voice notes, video) and notifications (reminders), each asked when first used. Still **no internet permission**
+- Permissions: camera (QR codes, capture), microphone (voice notes, video) and notifications (reminders), each asked when first used. Internet is used **only** when you tap *Check for updates*
 
 ## Features
 
@@ -101,7 +101,7 @@ No account. No cloud. No tracking. Everything stays on your phone.
 - **Auto-lock**: immediately, 30 s, 1 min, 5 min, 15 min, or only on restart
 - **Brute-force protection**: increasing lockout delays after repeated wrong passcodes
 - **Screenshot blocking** and a hidden preview in the recent-apps switcher
-- **No internet permission at all**: the app physically cannot send your data anywhere. The only extra permission is the camera, asked for when you first scan a two-factor QR code
+- **Offline by design**: TAZ never sends your data anywhere. The internet permission is used only when you tap *Settings > Check for updates*, which asks GitHub for the latest release, verifies the download (checksum and signing key) and hands it to Android's installer. Your data is kept
 - Forgotten your passcode? An explicit *erase everything* reset lets you start fresh (there is no backdoor)
 
 ### 🪄 Autofill
