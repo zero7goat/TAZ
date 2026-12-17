@@ -1,5 +1,6 @@
 package com.zero7goat.taz.core.ui
 
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -253,4 +254,14 @@ fun FolderLookDialog(folder: com.zero7goat.taz.core.database.FolderEntity, onSav
         onSave = onSave,
         onDismiss = onDismiss
     )
+}
+
+/**
+ * Fill and content colours (ARGB) for a login or folder badge outside Compose (autofill):
+ * colour [index] if one was picked, otherwise the same colour the app derives from [seed].
+ */
+fun lookArgb(index: Int, seed: String, dark: Boolean): Pair<Int, Int> {
+    val hue = LookHues.getOrNull(index - 1)
+        ?: LookHues[(seed.trim().lowercase().hashCode() and Int.MAX_VALUE) % 7]
+    return if (dark) hue.darkFill.toArgb() to hue.darkText.toArgb() else hue.lightFill.toArgb() to hue.lightText.toArgb()
 }

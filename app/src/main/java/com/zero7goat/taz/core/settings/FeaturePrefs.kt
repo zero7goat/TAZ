@@ -64,7 +64,9 @@ data class FeatureSettings(
     /** Reminders already shown, so each appears once. */
     val notifiedKeys: Set<String> = emptySet(),
     /** True once every stored file has been encrypted. */
-    val filesEncrypted: Boolean = false
+    val filesEncrypted: Boolean = false,
+    /** Ticking a checklist item moves it below the ones still to do. */
+    val tickedToBottom: Boolean = true
 )
 
 class FeaturePrefs(private val dataStore: DataStore<Preferences>) {
@@ -105,6 +107,7 @@ class FeaturePrefs(private val dataStore: DataStore<Preferences>) {
     suspend fun setOnboardingDone() = update { it[ONBOARDING] = true }
     suspend fun setLastSeenVersion(version: Int) = update { it[LAST_SEEN] = version }
     suspend fun setFilesEncrypted() = update { it[FILES_ENCRYPTED] = true }
+    suspend fun setTickedToBottom(on: Boolean) = update { it[TICKED_TO_BOTTOM] = on }
 
     suspend fun addNotified(keys: Collection<String>) = update {
         // Bounded, so years of reminders can't grow the file without limit.
@@ -126,7 +129,8 @@ class FeaturePrefs(private val dataStore: DataStore<Preferences>) {
         onboardingDone = this[ONBOARDING] ?: false,
         lastSeenVersion = this[LAST_SEEN] ?: 0,
         notifiedKeys = this[NOTIFIED] ?: emptySet(),
-        filesEncrypted = this[FILES_ENCRYPTED] ?: false
+        filesEncrypted = this[FILES_ENCRYPTED] ?: false,
+        tickedToBottom = this[TICKED_TO_BOTTOM] ?: true
     )
 
     companion object {
@@ -145,6 +149,7 @@ class FeaturePrefs(private val dataStore: DataStore<Preferences>) {
         private val LAST_SEEN = intPreferencesKey("last_seen_version")
         private val NOTIFIED = stringSetPreferencesKey("notified_keys")
         private val FILES_ENCRYPTED = booleanPreferencesKey("files_encrypted")
+        private val TICKED_TO_BOTTOM = booleanPreferencesKey("ticked_to_bottom")
 
         /** The encrypted automatic-backup passphrase (Base64 of Keystore ciphertext). */
         val AUTO_BACKUP_SECRET = stringPreferencesKey("auto_backup_secret")

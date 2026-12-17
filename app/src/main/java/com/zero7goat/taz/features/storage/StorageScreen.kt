@@ -80,7 +80,9 @@ data class StorageReport(
     val databaseBytes: Long,
     val tempBytes: Long,
     val freeBytes: Long,
-    val biggest: List<FileEntity>
+    val biggest: List<FileEntity>,
+    /** Files outside the trash, for the duplicate finder. */
+    val activeFiles: List<FileEntity> = emptyList()
 ) {
     val totalBytes: Long get() = filesBytes + trashBytes + imagesBytes + databaseBytes + tempBytes
 }
@@ -125,7 +127,8 @@ object StorageMeter {
             // Only the copies "Clear" removes, so the number matches what it frees.
             tempBytes = sizeOf(File(app.cacheDir, FileAccess.VIEW_DIR)) + sizeOf(File(app.cacheDir, ShareStaging.SHARE_DIR)),
             freeBytes = app.filesDir.usableSpace,
-            biggest = active.sortedByDescending { it.sizeBytes }.take(8)
+            biggest = active.sortedByDescending { it.sizeBytes }.take(8),
+            activeFiles = active
         )
     }
 
@@ -154,6 +157,10 @@ fun StorageScreen(onClose: () -> Unit, onOpenFile: (String) -> Unit, onOpenTrash
     val folders by remember { TazDatabase.getInstance(context.applicationContext).folderDao().observeByModule(FolderModule.FILES.name) }
         .collectAsStateCompat()
     val access = rememberFolderAccess()
+    // Duplicate finder: null = not run, scanning, or the groups found.
+    var scanning by remember { mutableStateOf(false) }
+    var duplicates by remember { mutableStateOf<List<List<FileEntity>>?>(null) }
+    var lastScanFound by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(refresh) { report = StorageMeter.measure(context) }
     BackHandler(onBack = onClose)
@@ -234,6 +241,29 @@ fun StorageScreen(onClose: () -> Unit, onOpenFile: (String) -> Unit, onOpenTrash
                 }
             )
 
+            CleanupRow(
+                icon = TazIcons.Copy,
+                title = "Duplicate files",
+                detail = when {
+                    scanning -> "Comparing files\u2026"
+                    lastScanFound == 0 -> "No duplicates found"
+                    else -> "Find files stored more than once"
+                },
+                action = "Find",
+                enabled = !scanning && !busy && r.fileCount > 1,
+                onAction = {
+                    scanning = true
+                    scope.launch {
+                        // Files in locked folders that are not open are left out.
+                        val visible = r.activeFiles.filter { !access.hides(folders, it.folderId) }
+                        val found = DuplicateScanner.scan(context, visible)
+                        scanning = false
+                        lastScanFound = found.size
+                        if (found.isEmpty()) snackbar?.showSnackbar("No duplicates found") else duplicates = found
+                    }
+                }
+            )
+
             if (r.biggest.isNotEmpty()) {
                 Text("Biggest files", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
                 r.biggest.forEach { file ->
@@ -243,6 +273,24 @@ fun StorageScreen(onClose: () -> Unit, onOpenFile: (String) -> Unit, onOpenTrash
             }
             Spacer(Modifier.height(32.dp))
         }
+    }
+
+    duplicates?.let { groups ->
+        DuplicatesDialog(
+            groups = groups,
+            onConfirm = { chosen ->
+                duplicates = null
+                busy = true
+                scope.launch {
+                    withContext(Dispatchers.IO) { DuplicateScanner.moveToTrash(context, chosen) }
+                    busy = false
+                    lastScanFound = null
+                    refresh++
+                    snackbar?.showSnackbar(if (chosen.size == 1) "1 copy moved to the trash" else "${chosen.size} copies moved to the trash")
+                }
+            },
+            onDismiss = { duplicates = null }
+        )
     }
 
     if (confirmEmptyTrash) {

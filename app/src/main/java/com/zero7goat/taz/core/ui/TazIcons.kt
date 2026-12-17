@@ -978,6 +978,27 @@ object TazIcons {
         }
     }
 
+    /** Sketch highlighter: a chisel tip over a line. */
+    val Highlighter: ImageVector by lazy {
+        tazIcon("Highlighter") {
+            outline(1.8f) {
+                moveTo(14.5f, 4f); lineTo(20f, 9.5f); lineTo(11.5f, 18f); lineTo(8f, 18f); lineTo(6f, 16f); lineTo(6f, 12.5f); close()
+                moveTo(3.5f, 21f); lineTo(10.5f, 21f)
+            }
+        }
+    }
+
+    /** Drag handle: three short lines. */
+    val Grip: ImageVector by lazy {
+        tazIcon("Grip") {
+            outline(1.8f) {
+                moveTo(8f, 9f); lineTo(16f, 9f)
+                moveTo(8f, 12f); lineTo(16f, 12f)
+                moveTo(8f, 15f); lineTo(16f, 15f)
+            }
+        }
+    }
+
     /** Sketch eraser. */
     val Eraser: ImageVector by lazy {
         tazIcon("Eraser") {

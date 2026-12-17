@@ -1,5 +1,17 @@
 package com.zero7goat.taz.features.autofill
 
+import com.zero7goat.taz.features.passwords.domain.Categories
+import com.zero7goat.taz.features.passwords.presentation.LoginBadge
+import com.zero7goat.taz.core.ui.LookBadge
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TextField
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
@@ -25,11 +37,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -151,27 +161,61 @@ class AutofillPickerActivity : FragmentActivity() {
             if (entry == null) onClose() else choose(entry)
         }
 
+        val scheme = MaterialTheme.colorScheme
         Column(
             Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
                 .imePadding()
         ) {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Header: TAZ's mark, what is being filled, and where.
+            Row(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(44.dp).background(scheme.primaryContainer, RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(if (mode == PickMode.CODE) TazIcons.Shield else TazIcons.Key, contentDescription = null, tint = scheme.onPrimaryContainer)
+                }
+                Spacer(Modifier.size(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Fill with TAZ", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold))
-                    Text(where, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        if (mode == PickMode.CODE) "Fill a code with TAZ" else "Fill with TAZ",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                    Row(
+                        Modifier
+                            .padding(top = 4.dp)
+                            .background(scheme.surfaceContainerHigh, RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(TazIcons.Globe, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text(where, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 IconButton(onClick = onClose) { Icon(TazIcons.Close, contentDescription = "Close") }
             }
-            OutlinedTextField(
+            TextField(
                 value = query,
                 onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                placeholder = { Text("Search logins") },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                placeholder = { Text("Search your logins") },
                 leadingIcon = { Icon(TazIcons.Search, contentDescription = null) },
+                trailingIcon = if (query.isNotEmpty()) {
+                    { IconButton(onClick = { query = "" }) { Icon(TazIcons.Close, contentDescription = "Clear search") } }
+                } else null,
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(50),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = scheme.surfaceContainerHigh,
+                    unfocusedContainerColor = scheme.surfaceContainerHigh,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent
+                )
             )
             val gate = gateFor
             val all = entries
@@ -183,17 +227,13 @@ class AutofillPickerActivity : FragmentActivity() {
             } else if (all == null || busy) {
                 Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             } else if (all.isEmpty()) {
-                Text(
-                    "No logins in TAZ yet. Add one in TAZ, or let TAZ save this one after you sign in.",
-                    modifier = Modifier.padding(20.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                PickerEmpty("No logins yet", "Add one in TAZ, or sign in here and let TAZ save it for you.")
             } else {
                 val q = query.trim().lowercase()
                 val shown = if (q.isEmpty()) {
                     val suggested = loaded?.second.orEmpty()
                     val ids = suggested.map { it.id }.toSet()
-                    listOf("Suggested" to suggested, "All logins" to all.filterNot { it.id in ids }.sortedBy { it.serviceName.lowercase() })
+                    listOf("Suggested for $where" to suggested, "All logins" to all.filterNot { it.id in ids }.sortedBy { it.serviceName.lowercase() })
                 } else {
                     listOf(
                         "Results" to all.filter {
@@ -201,43 +241,85 @@ class AutofillPickerActivity : FragmentActivity() {
                         }
                     )
                 }
-                LazyColumn(Modifier.fillMaxSize()) {
-                    shown.forEach { (title, list) ->
-                        if (list.isEmpty()) return@forEach
-                        item(key = "h-$title") {
-                            Text(
-                                title.uppercase(),
-                                modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 6.dp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
-                            )
-                        }
-                        items(list, key = { "$title-${it.id}" }) { entry ->
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        choose(entry)
+                if (shown.all { it.second.isEmpty() }) {
+                    PickerEmpty("Nothing matches \"${query.trim()}\"", "Try the site's name or your username.")
+                } else {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp)) {
+                        shown.forEach { (title, list) ->
+                            if (list.isEmpty()) return@forEach
+                            item(key = "h-$title") {
+                                Text(
+                                    title,
+                                    modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp),
+                                    color = scheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            itemsIndexed(list, key = { _, it -> "$title-${it.id}" }) { i, entry ->
+                                // One rounded card per group: round only the outer corners.
+                                val top = if (i == 0) 18.dp else 4.dp
+                                val bottom = if (i == list.lastIndex) 18.dp else 4.dp
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 2.dp)
+                                        .clip(RoundedCornerShape(top, top, bottom, bottom))
+                                        .background(scheme.surfaceContainer)
+                                        .clickable(onClickLabel = "Fill") { choose(entry) }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    if (entry.isLocked) {
+                                        LookBadge(TazIcons.Lock, color = 8, size = 40.dp)
+                                    } else {
+                                        LoginBadge(entry.serviceName, entry.icon, entry.color, Categories.LOGIN, size = 40.dp)
                                     }
-                                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                Icon(TazIcons.Key, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Column(Modifier.weight(1f)) {
-                                    Text(entry.serviceName, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    val sub = entry.username.ifEmpty { entry.domain }
-                                    if (sub.isNotEmpty()) {
-                                        Text(sub, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            entry.serviceName,
+                                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val sub = when {
+                                            entry.isLocked -> "Locked \u00b7 passcode to fill"
+                                            entry.username.isNotEmpty() -> entry.username
+                                            else -> entry.domain
+                                        }
+                                        if (sub.isNotEmpty()) {
+                                            Text(sub, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
                                     }
+                                    Icon(TazIcons.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                 }
                             }
-                            HorizontalDivider(Modifier.padding(start = 58.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         }
+                        item { Spacer(Modifier.size(24.dp)) }
                     }
-                    item { Spacer(Modifier.size(24.dp)) }
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun PickerEmpty(title: String, body: String) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                Modifier.size(64.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(TazIcons.Key, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(28.dp))
+            }
+            Spacer(Modifier.size(16.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            Spacer(Modifier.size(6.dp))
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
     }
 

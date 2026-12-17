@@ -150,6 +150,26 @@ class NotesViewModel(
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NotesUiState())
 
+    /**
+     * Every note a link can point to, and which notes each one links to, for links and
+     * "Linked from". Notes in locked folders that are not open are marked hidden.
+     */
+    val linkableNotes: StateFlow<List<LinkableNote>> = combine(
+        repository.observeNotes(),
+        folderRepository.observeFolders(FolderModule.NOTES),
+        folderAccess
+    ) { notes, folders, access ->
+        notes.map { note ->
+            LinkableNote(
+                id = note.id,
+                title = note.title,
+                hidden = access.hides(folders, note.folderId),
+                linksTo = com.zero7goat.taz.features.notes.domain.NoteLinks.linkedIds(note.body)
+            )
+        }
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     fun onQueryChange(value: String) {
         query.value = value
     }
@@ -533,6 +553,9 @@ class NotesViewModel(
         }
     }
 }
+
+/** A note as links see it. */
+data class LinkableNote(val id: String, val title: String, val hidden: Boolean, val linksTo: Set<String>)
 
 private data class ListFilters(val text: String, val favoritesOnly: Boolean, val folderId: String?, val archiveOnly: Boolean)
 

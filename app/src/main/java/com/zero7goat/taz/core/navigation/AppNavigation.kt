@@ -128,6 +128,20 @@ fun AppNavigation(modifier: Modifier = Modifier) {
 
     // The note being edited. While set, the editor covers the whole shell (bottom bar hidden).
     var editingNoteId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Notes opened by following links, so Back returns to the note the link was in.
+    var noteTrail by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val followNoteLink: (String) -> Unit = { id ->
+        editingNoteId?.let { current -> if (current != id) noteTrail = (noteTrail + current).takeLast(20) }
+        editingNoteId = id
+    }
+    val closeNote: () -> Unit = {
+        if (noteTrail.isNotEmpty()) {
+            editingNoteId = noteTrail.last()
+            noteTrail = noteTrail.dropLast(1)
+        } else {
+            editingNoteId = null
+        }
+    }
     // The login being viewed or edited (only its id is saved, never any credential data).
     var editingCredentialId by rememberSaveable { mutableStateOf<String?>(null) }
     // The stored file being viewed (only its id is saved).
@@ -276,7 +290,7 @@ fun AppNavigation(modifier: Modifier = Modifier) {
             currentRoute = currentRoute,
             onSelectRoute = { currentPath = it.path },
             onOpenSearch = { showSearch = true },
-            onOpenNote = { editingNoteId = it },
+            onOpenNote = { noteTrail = emptyList(); editingNoteId = it },
             onOpenCredential = openCredential,
             onOpenFile = { viewingFileId = it },
             onOpenHealth = { showPasswordHealth = true },
@@ -310,7 +324,7 @@ fun AppNavigation(modifier: Modifier = Modifier) {
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 when (screen) {
-                    is Screen.NoteEditor -> key(screen.id) { ContentFrame { NoteEditorScreen(noteId = screen.id, onClose = { editingNoteId = null }, modifier = Modifier.fillMaxSize(), onOpenFile = openAttachment) } }
+                    is Screen.NoteEditor -> key(screen.id) { ContentFrame { NoteEditorScreen(noteId = screen.id, onClose = closeNote, modifier = Modifier.fillMaxSize(), onOpenFile = openAttachment, onOpenNote = followNoteLink) } }
                     is Screen.PasswordEditor -> key(screen.id) { ContentFrame { PasswordEditorScreen(credentialId = screen.id, onClose = { editingCredentialId = null }, modifier = Modifier.fillMaxSize(), onOpenFile = openAttachment) } }
                     is Screen.FileViewer -> key(screen.id) { ContentFrame { FileDetailScreen(fileId = screen.id, onClose = closeFile, modifier = Modifier.fillMaxSize()) } }
                     else -> Unit
@@ -339,7 +353,7 @@ fun AppNavigation(modifier: Modifier = Modifier) {
             Screen.Search -> ContentFrame {
                 SearchScreen(
                     onClose = { showSearch = false },
-                    onOpenNote = { editingNoteId = it },
+                    onOpenNote = { noteTrail = emptyList(); editingNoteId = it },
                     onOpenLogin = { editingCredentialId = it },
                     onOpenFile = { viewingFileId = it },
                     onOpenFolder = { folder ->
@@ -366,9 +380,10 @@ fun AppNavigation(modifier: Modifier = Modifier) {
             is Screen.NoteEditor -> ContentFrame {
                 NoteEditorScreen(
                     noteId = current.id,
-                    onClose = { editingNoteId = null },
+                    onClose = closeNote,
                     modifier = Modifier.fillMaxSize(),
-                    onOpenFile = openAttachment
+                    onOpenFile = openAttachment,
+                    onOpenNote = followNoteLink
                 )
             }
             is Screen.PasswordEditor -> ContentFrame {
@@ -522,7 +537,8 @@ private fun ContentFrame(content: @Composable () -> Unit) {
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            Box(modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) { content() }
+            // Its own snackbar, for Undo and messages on full-screen pages (editors, Storage).
+            com.zero7goat.taz.core.ui.WithSnackbar(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) { content() }
         }
     }
 }

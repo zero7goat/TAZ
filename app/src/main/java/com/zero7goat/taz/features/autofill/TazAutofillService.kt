@@ -65,8 +65,15 @@ class TazAutofillService : AutofillService() {
             vault.matches(vault.all(), form.webDomain, form.packageName).take(MAX_SUGGESTIONS).forEach { entry ->
                 builder.addDataset(
                     AutofillDatasets.locked(
-                        this, form, entry.serviceName, entry.username.ifEmpty { entry.domain }, entry.id,
-                        inlineSpec = specAt(specs, index++)
+                        this, form, entry.serviceName,
+                        subtitle = when {
+                            entry.isLocked -> "Locked \u00b7 " + entry.domain.ifEmpty { where }
+                            entry.username.isNotEmpty() -> entry.username
+                            else -> entry.domain
+                        },
+                        credentialId = entry.id,
+                        inlineSpec = specAt(specs, index++),
+                        badge = AutofillBadge.forLogin(this, entry.serviceName, entry.icon, entry.color, entry.isLocked)
                     )
                 )
             }
@@ -75,9 +82,10 @@ class TazAutofillService : AutofillService() {
             AutofillDatasets.locked(
                 this, form,
                 title = if (unlocked) "Search TAZ" else "Unlock TAZ to fill",
-                subtitle = where,
+                subtitle = if (unlocked) "Find a login for $where" else "Your logins for $where",
                 credentialId = null,
-                inlineSpec = specAt(specs, index)
+                inlineSpec = specAt(specs, index),
+                badge = AutofillBadge.forTaz(this, unlocked)
             )
         )
         if (form.passwordIds.isNotEmpty()) {
@@ -101,7 +109,8 @@ class TazAutofillService : AutofillService() {
             .addDataset(
                 AutofillDatasets.locked(
                     this, form, "Two-factor code from TAZ", "", credentialId,
-                    mode = PickMode.CODE, inlineSpec = specAt(specs, 0)
+                    mode = PickMode.CODE, inlineSpec = specAt(specs, 0),
+                    badge = AutofillBadge.forTaz(this, unlocked = false)
                 )
             )
             .build()

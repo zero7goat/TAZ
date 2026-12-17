@@ -9,6 +9,7 @@ import android.app.slice.Slice
 import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
+import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.autofill.Dataset
@@ -43,7 +44,10 @@ data class AutofillEntry(
     val domain: String,
     val username: String,
     /** Has its own lock: the username is not shown and the passcode is asked before filling. */
-    val isLocked: Boolean = false
+    val isLocked: Boolean = false,
+    /** The look picked for the login (TAZ 2.5): icon key, and colour (0 = default). */
+    val icon: String? = null,
+    val color: Int = 0
 )
 
 /** Reads logins for autofill. Only logins outside the trash. */
@@ -57,7 +61,7 @@ class AutofillVault(context: Context) {
         return repository.observeListRows().first().map { row ->
             // A login in a locked folder is treated like a login with its own lock: passcode first.
             val locked = row.isLocked || FolderTree.lockedBy(folders, row.folderId) { false } != null
-            AutofillEntry(row.id, row.serviceName, row.domain, if (locked) "" else repository.usernameFor(row), locked)
+            AutofillEntry(row.id, row.serviceName, row.domain, if (locked) "" else repository.usernameFor(row), locked, row.icon, row.color)
         }
     }
 
@@ -120,8 +124,9 @@ object AutofillDatasets {
 
     private val requestCodes = AtomicInteger(1)
 
-    fun presentation(context: Context, title: String, subtitle: String): RemoteViews =
+    fun presentation(context: Context, title: String, subtitle: String, badge: Bitmap? = null): RemoteViews =
         RemoteViews(context.packageName, R.layout.autofill_item).apply {
+            if (badge != null) setImageViewBitmap(R.id.autofill_icon, badge)
             setTextViewText(R.id.autofill_title, title)
             setTextViewText(R.id.autofill_subtitle, subtitle)
             setViewVisibility(R.id.autofill_subtitle, if (subtitle.isEmpty()) View.GONE else View.VISIBLE)
@@ -138,13 +143,15 @@ object AutofillDatasets {
         subtitle: String,
         credentialId: String?,
         mode: PickMode = PickMode.LOGIN,
-        inlineSpec: InlinePresentationSpec? = null
+        inlineSpec: InlinePresentationSpec? = null,
+        /** The round badge next to the suggestion; the TAZ icon when null. */
+        badge: Bitmap? = null
     ): Dataset {
-        val builder = Dataset.Builder(presentation(context, title, subtitle))
+        val builder = Dataset.Builder(presentation(context, title, subtitle, badge))
         val ids = if (mode == PickMode.CODE) form.otpIds else form.fillableIds
         ids.forEach { builder.setValue(it, null) }
         if (inlineSpec != null && Build.VERSION.SDK_INT >= 30) {
-            inline(context, inlineSpec, title, subtitle)?.let { builder.setInlinePresentation(it) }
+            inline(context, inlineSpec, title, subtitle, badge)?.let { builder.setInlinePresentation(it) }
         }
         builder.setAuthentication(pickerSender(context, form, credentialId, mode))
         return builder.build()
@@ -158,7 +165,7 @@ object AutofillDatasets {
         otpIds: List<AutofillId>,
         detail: CredentialDetail
     ): Dataset {
-        val builder = Dataset.Builder(presentation(context, detail.serviceName, detail.username))
+        val builder = Dataset.Builder(presentation(context, detail.serviceName, detail.username, AutofillBadge.forLogin(context, detail.serviceName, null, 0, locked = false)))
         usernameIds.forEach { builder.setValue(it, AutofillValue.forText(detail.username)) }
         passwordIds.forEach { builder.setValue(it, AutofillValue.forText(detail.password)) }
         val code = currentCode(detail)
@@ -177,7 +184,7 @@ object AutofillDatasets {
 
     @RequiresApi(30)
     @SuppressLint("RestrictedApi")
-    private fun inline(context: Context, spec: InlinePresentationSpec, title: String, subtitle: String): InlinePresentation? {
+    private fun inline(context: Context, spec: InlinePresentationSpec, title: String, subtitle: String, badge: Bitmap?): InlinePresentation? {
         val style = spec.style
         if (!UiVersions.getVersions(style).contains(UiVersions.INLINE_UI_VERSION_1)) return null
         // Long-pressing a chip shows this; it opens nothing sensitive.
@@ -188,7 +195,7 @@ object AutofillDatasets {
         val slice: Slice = InlineSuggestionUi.newContentBuilder(attribution)
             .setTitle(title)
             .apply { if (subtitle.isNotEmpty()) setSubtitle(subtitle) }
-            .setStartIcon(Icon.createWithResource(context, R.mipmap.taz_launcher_round))
+            .setStartIcon(badge?.let { Icon.createWithBitmap(it) } ?: Icon.createWithResource(context, R.mipmap.taz_launcher_round))
             .build()
             .slice
         return InlinePresentation(slice, spec, false)

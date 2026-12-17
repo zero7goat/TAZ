@@ -356,6 +356,13 @@ fun SettingsScreen(
             SettingRow("Storage", "See what takes space and free some up", icon = TazIcons.Storage) { onOpenStorage() }
             RowDivider()
             SettingRow("Reminders", null, icon = TazIcons.Calendar) { dialog = SettingsDialog.RemindersChoice }
+            RowDivider()
+            SwitchRow(
+                title = "Move ticked items down",
+                subtitle = "In checklists, ticked items go below the ones still to do.",
+                checked = features.tickedToBottom,
+                enabled = true
+            ) { on -> scope.launch { featurePrefs.setTickedToBottom(on) } }
         }
 
         if (section == SettingsSection.BACKUP) {
@@ -720,7 +727,7 @@ private enum class SettingsSection(val title: String, val summary: String, val i
     APPEARANCE("Appearance", "Theme, font, text size", TazIcons.Palette),
     PASSWORDS("Passwords and autofill", "Autofill, password health, two-factor codes", TazIcons.Key),
     BACKUP("Backup and transfer", "Backups, import and export", TazIcons.Backup),
-    ORGANISE("Organise", "Tags, trash, storage, reminders", TazIcons.Tag)
+    ORGANISE("Organise", "Tags, trash, storage, reminders, checklists", TazIcons.Tag)
 }
 
 /** The first page of Settings: one row per group. */

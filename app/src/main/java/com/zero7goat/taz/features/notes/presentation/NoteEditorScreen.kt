@@ -2,6 +2,10 @@
 
 package com.zero7goat.taz.features.notes.presentation
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.zero7goat.taz.features.notes.domain.NoteLinks
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.core.tween
@@ -106,7 +110,14 @@ import androidx.compose.runtime.snapshotFlow
  * and Preview shows it styled.
  */
 @Composable
-fun NoteEditorScreen(noteId: String, onClose: () -> Unit, modifier: Modifier = Modifier, onOpenFile: (String) -> Unit = {}) {
+fun NoteEditorScreen(
+    noteId: String,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    onOpenFile: (String) -> Unit = {},
+    /** Opens another note from a link in this one. */
+    onOpenNote: (String) -> Unit = {}
+) {
     val appContext = LocalContext.current.applicationContext
     val viewModel: NotesViewModel = viewModel(factory = NotesViewModel.factory(appContext))
     val editor by viewModel.editor.collectAsStateWithLifecycle()
@@ -128,7 +139,7 @@ fun NoteEditorScreen(noteId: String, onClose: () -> Unit, modifier: Modifier = M
         if (editor.noteId == noteId && editor.isLoaded) {
             // A note with its own lock asks for the passcode again before anything is shown.
             ItemLockGate(locked = editor.isLocked && !editor.isNewNote, itemKey = itemLockKey("NOTE", noteId), title = editor.title.ifBlank { "Locked note" }) {
-                EditorContent(editor = editor, viewModel = viewModel, onClose = onClose, onOpenFile = onOpenFile)
+                EditorContent(editor = editor, viewModel = viewModel, onClose = onClose, onOpenFile = onOpenFile, onOpenNote = onOpenNote)
             }
         } else {
             // Still loading: back simply leaves.
@@ -141,7 +152,13 @@ fun NoteEditorScreen(noteId: String, onClose: () -> Unit, modifier: Modifier = M
 }
 
 @Composable
-private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onClose: () -> Unit, onOpenFile: (String) -> Unit) {
+private fun EditorContent(
+    editor: EditorUiState,
+    viewModel: NotesViewModel,
+    onClose: () -> Unit,
+    onOpenFile: (String) -> Unit,
+    onOpenNote: (String) -> Unit
+) {
     // Text lives in TextFieldState while typing (synchronous, no cursor jumps) and is copied
     // into the ViewModel draft when the editor is left or the app is backgrounded.
     val titleState = rememberTextFieldState(editor.title)
@@ -180,6 +197,18 @@ private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onCl
     val context = LocalContext.current
     val tagsViewModel: TagsViewModel = viewModel(factory = TagsViewModel.factory(context.applicationContext))
     val noteId = editor.noteId.orEmpty()
+    // Links between notes: what each link shows, and the notes that link here.
+    val linkable by viewModel.linkableNotes.collectAsStateWithLifecycle()
+    val noteLinks = remember(linkable) { linkable.associate { it.id.lowercase() to NoteLinkTarget(it.title, it.hidden) } }
+    val linkedFrom = remember(linkable, noteId) {
+        linkable.filter { it.id != noteId && !it.hidden && noteId.lowercase() in it.linksTo }
+    }
+    val featureSettings by remember { com.zero7goat.taz.core.settings.FeaturePrefs(context).settings }
+        .collectAsStateWithLifecycle(com.zero7goat.taz.core.settings.FeatureSettings())
+    val openLinkedNote: (String) -> Unit = { id ->
+        pushText()
+        onOpenNote(id)
+    }
     val allTags by tagsViewModel.tags.collectAsStateWithLifecycle()
     val noteTags by remember(noteId) { tagsViewModel.itemTags(TagTarget.NOTE, noteId) }.collectAsStateWithLifecycle(emptyList())
     var pickingTags by remember { mutableStateOf(false) }
@@ -292,8 +321,13 @@ private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onCl
                     description = descriptionState.text.toString(),
                     body = bodyState.text.toString(),
                     onBodyChange = { bodyState.replaceAllText(it) },
-                    onEditSketch = { line, ref -> sketching = SketchTarget.Edit(line, ref) }
+                    onEditSketch = { line, ref -> sketching = SketchTarget.Edit(line, ref) },
+                    onDrawOnPhoto = { line, photo -> sketching = SketchTarget.Photo(line, photo) },
+                    noteLinks = noteLinks,
+                    onOpenNote = openLinkedNote,
+                    tickedToBottom = featureSettings.tickedToBottom
                 )
+                if (linkedFrom.isNotEmpty()) LinkedFromSection(linkedFrom, onOpen = openLinkedNote, modifier = Modifier.padding(top = 20.dp))
                 if (editor.fields.isNotEmpty()) {
                     HorizontalDivider(modifier = Modifier.padding(top = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     CustomFieldsView(
@@ -376,13 +410,27 @@ private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onCl
             Spacer(Modifier.size(32.dp))
         }
         if (!previewing) {
+            // Typing [[ offers notes to link to.
+            val pendingLink = if (bodyActive) NoteLinks.pendingQuery(bodyState.text.toString(), bodyState.selection.max) else null
+            if (pendingLink != null) {
+                val (start, query) = pendingLink
+                LinkSuggestions(
+                    query = query,
+                    notes = linkable.filter { it.id != noteId && !it.hidden },
+                    onPick = { picked ->
+                        val end = bodyState.selection.max
+                        bodyState.edit { replace(start, end, NoteLinks.markdownFor(picked.id, picked.title)) }
+                    }
+                )
+            }
             FormattingBar(
                 enabled = bodyActive,
                 body = bodyState,
                 onInsertImage = {
                     pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 },
-                onSketch = { sketching = SketchTarget.New }
+                onSketch = { sketching = SketchTarget.New },
+                onLinkNote = { bodyState.edit { replace(selection.min, selection.max, "[[") } }
             )
         }
     }
@@ -390,15 +438,22 @@ private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onCl
     sketching?.let { target ->
         SketchEditorDialog(
             existing = (target as? SketchTarget.Edit)?.ref,
-            onSaved = { name, paper ->
+            photoName = (target as? SketchTarget.Photo)?.photo,
+            onSaved = { name, paper, background ->
                 sketching = null
+                // An emptied drawing on a photo leaves the plain photo; an emptied sketch goes away.
+                val line = when {
+                    name != null -> Sketches.markdownFor(name, paper, background)
+                    background != null -> NoteImageStore.markdownFor(background)
+                    else -> ""
+                }
                 when (target) {
-                    SketchTarget.New -> if (name != null) bodyState.insertBlockLine(Sketches.markdownFor(name, paper))
+                    SketchTarget.New -> if (name != null) bodyState.insertBlockLine(line)
                     is SketchTarget.Edit -> bodyState.replaceAllText(
-                        Sketches.replaceLine(
-                            bodyState.text.toString(), target.lineIndex, target.ref.name,
-                            if (name != null) Sketches.markdownFor(name, paper) else ""
-                        )
+                        Sketches.replaceLine(bodyState.text.toString(), target.lineIndex, target.ref.name, line)
+                    )
+                    is SketchTarget.Photo -> if (name != null) bodyState.replaceAllText(
+                        Sketches.replaceLine(bodyState.text.toString(), target.lineIndex, target.photo, line)
                     )
                 }
             },
@@ -489,6 +544,8 @@ private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onCl
 private sealed interface SketchTarget {
     data object New : SketchTarget
     data class Edit(val lineIndex: Int, val ref: Sketches.Ref) : SketchTarget
+    /** Drawing on the photo [photo] on line [lineIndex] (kept underneath, unchanged). */
+    data class Photo(val lineIndex: Int, val photo: String) : SketchTarget
 }
 
 @Composable
@@ -497,7 +554,11 @@ private fun NotePreview(
     description: String,
     body: String,
     onBodyChange: (String) -> Unit,
-    onEditSketch: (Int, Sketches.Ref) -> Unit = { _, _ -> }
+    onEditSketch: (Int, Sketches.Ref) -> Unit = { _, _ -> },
+    onDrawOnPhoto: (Int, String) -> Unit = { _, _ -> },
+    noteLinks: Map<String, NoteLinkTarget> = emptyMap(),
+    onOpenNote: (String) -> Unit = {},
+    tickedToBottom: Boolean = true
 ) {
     Text(
         text = title.ifBlank { "Untitled" },
@@ -515,7 +576,15 @@ private fun NotePreview(
     Spacer(Modifier.size(16.dp))
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     Spacer(Modifier.size(16.dp))
-    MarkdownText(source = body, onSourceChange = onBodyChange, onEditSketch = onEditSketch)
+    MarkdownText(
+        source = body,
+        onSourceChange = onBodyChange,
+        onEditSketch = onEditSketch,
+        onDrawOnPhoto = onDrawOnPhoto,
+        noteLinks = noteLinks,
+        onOpenNote = onOpenNote,
+        tickedToBottom = tickedToBottom
+    )
 }
 
 @Composable
@@ -564,7 +633,13 @@ private fun BarButton(icon: ImageVector, description: String, onClick: () -> Uni
  * body edits (the text field's own edit history). Scrolls sideways on narrow screens.
  */
 @Composable
-private fun FormattingBar(enabled: Boolean, body: TextFieldState, onInsertImage: () -> Unit, onSketch: () -> Unit = {}) {
+private fun FormattingBar(
+    enabled: Boolean,
+    body: TextFieldState,
+    onInsertImage: () -> Unit,
+    onSketch: () -> Unit = {},
+    onLinkNote: () -> Unit = {}
+) {
     val history = body.undoState
     Column {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -595,6 +670,7 @@ private fun FormattingBar(enabled: Boolean, body: TextFieldState, onInsertImage:
                 body.toggleLinePrefix("- [ ] ", recognised = listOf("- [ ] ", "- [x] ", "- [X] "))
             }
             FormatIconButton(TazIcons.Link, "Link", enabled) { body.insertLink() }
+            FormatIconButton(TazIcons.Notes, "Link to a note", enabled, onLinkNote)
         }
     }
 }
@@ -732,5 +808,74 @@ private fun PlainField(
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             lineLimits = lineLimits
         )
+    }
+}
+
+/** Notes matching what was typed after `[[`, to turn into a link. */
+@Composable
+private fun LinkSuggestions(query: String, notes: List<LinkableNote>, onPick: (LinkableNote) -> Unit) {
+    val q = query.trim().lowercase()
+    val matches = remember(q, notes) {
+        notes.asSequence()
+            .filter { q.isEmpty() || it.title.lowercase().contains(q) }
+            .sortedWith(compareBy({ !it.title.lowercase().startsWith(q) }, { it.title.lowercase() }))
+            .take(6)
+            .toList()
+    }
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(scheme.surfaceContainerHigh)
+            .padding(vertical = 4.dp)
+    ) {
+        Text(
+            if (matches.isEmpty()) "No notes match \"$query\"" else "Link to a note",
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+        )
+        matches.forEach { note ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onPick(note) }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(TazIcons.Notes, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(12.dp))
+                Text(note.title.ifBlank { "Untitled" }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** The notes that link to this one. */
+@Composable
+private fun LinkedFromSection(notes: List<LinkableNote>, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(TazIcons.Link, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.size(8.dp))
+            Text("Linked from", style = MaterialTheme.typography.titleSmall, color = scheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.size(8.dp))
+        notes.sortedBy { it.title.lowercase() }.forEach { note ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClickLabel = "Open note") { onOpen(note.id) }
+                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(TazIcons.Notes, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(12.dp))
+                Text(note.title.ifBlank { "Untitled" }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Icon(TazIcons.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            }
+        }
     }
 }

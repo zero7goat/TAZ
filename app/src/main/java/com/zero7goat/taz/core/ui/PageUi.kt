@@ -2,6 +2,7 @@
 
 package com.zero7goat.taz.core.ui
 
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -670,5 +671,27 @@ fun <T> PageContent(
 ) {
     Box(modifier) {
         key(resetKey) { content(targetState) }
+    }
+}
+
+/**
+ * Gives a full-screen page (an editor, Storage) its own snackbar for messages and Undo, shown at
+ * the bottom above the keyboard. Pages inside the main tabs already have one.
+ */
+@Composable
+fun WithSnackbar(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val host = remember { SnackbarHostState() }
+    androidx.compose.runtime.CompositionLocalProvider(LocalSnackbar provides host) {
+        Box(modifier) {
+            content()
+            androidx.compose.material3.SnackbarHost(
+                host,
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(bottom = 72.dp)
+            )
+        }
     }
 }

@@ -115,7 +115,7 @@ internal fun NoteImage(name: String, modifier: Modifier = Modifier) {
 private const val MAX_IMAGE_DIMENSION = 1600
 
 /** Decodes [file] so neither side exceeds about [MAX_IMAGE_DIMENSION] pixels, or returns null. */
-private fun decodeScaled(file: File): Bitmap? {
+internal fun decodeScaled(file: File): Bitmap? {
     if (!file.isFile) return null
     return try {
         if (Build.VERSION.SDK_INT >= 28) {

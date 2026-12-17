@@ -26,6 +26,14 @@ No account. No cloud. No tracking. Everything stays on your phone.
 
 > TAZ is not on the Play Store. You can verify the download with the SHA-256 checksum published in each release.
 
+## New in 2.6
+- **Better sketches**: pinch to zoom, pages that grow as you write, a highlighter, and hold still at the end of a stroke to snap it into a straight line, circle or box
+- **Draw on photos**: mark up a photo in a note, or an image in Files (saved as a new copy, the original is kept)
+- **Links between notes**: type `[[` to link another note; each note lists the notes that link to it
+- **Better checklists**: drag to reorder, swipe to delete (with Undo), ticked items move to the bottom (can be turned off)
+- **Duplicate files**: Storage finds files stored more than once; you choose which copies go to the trash
+- **Nicer autofill**: suggestions show each login's own icon and colour, and a cleaner Fill with TAZ screen
+
 ## New in 2.5
 - **Draw in notes**: sketch or write by hand on plain, lined, grid or dotted paper, with pen, marker and eraser, undo and redo. Smooth with a finger or a stylus (palm rejection, stylus eraser). Tap a sketch to change it
 - **Attach files** to notes and logins; the file stays in Files and removing the link never deletes it

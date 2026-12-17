@@ -207,6 +207,32 @@ class FilesViewModel(
     /** Moves a capture (photo, video, scan, recording) into the vault, then deletes the temporary file. */
     fun importCaptured(file: java.io.File) = importFiles(listOf(Uri.fromFile(file)), cleanup = listOf(file))
 
+    /**
+     * Saves a drawn-on copy of image [original] as a new file next to it ("name (marked up).jpg").
+     * The original is not changed. The plain copy lives in [workDir] (app-private cache) only while
+     * it is encrypted into the vault, then it is deleted.
+     */
+    suspend fun importMarkedUp(original: FileEntity, image: android.graphics.Bitmap, workDir: java.io.File): Boolean {
+        val png = original.mimeType == "image/png"
+        val base = original.displayName.substringBeforeLast('.').ifBlank { "Image" }.take(80)
+        val dir = java.io.File(workDir, java.util.UUID.randomUUID().toString())
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                dir.mkdirs()
+                val temp = java.io.File(dir, "$base (marked up)." + (if (png) "png" else "jpg"))
+                temp.outputStream().use { out ->
+                    image.compress(if (png) android.graphics.Bitmap.CompressFormat.PNG else android.graphics.Bitmap.CompressFormat.JPEG, 92, out)
+                }
+                val result = repository.importUri(Uri.fromFile(temp), original.folderId)
+                result is ImportResult.Imported
+            } catch (e: Exception) {
+                false
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+    }
+
     fun importFiles(uris: List<Uri>, cleanup: List<java.io.File> = emptyList()) {
         if (uris.isEmpty()) return
         if (_importProgress.value != null) {

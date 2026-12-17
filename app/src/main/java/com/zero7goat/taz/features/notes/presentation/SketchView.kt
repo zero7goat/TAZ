@@ -10,9 +10,13 @@ import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import com.zero7goat.taz.features.notes.domain.ShapeRecognizer
 import com.zero7goat.taz.features.notes.domain.Sketches
+import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -21,15 +25,20 @@ import kotlin.math.min
  *
  * Finished strokes live in [layer], a transparent bitmap with only the ink; the stroke being drawn
  * is a path drawn on top each frame, so drawing never redraws old strokes. Strokes are smoothed
- * with curves through the midpoints of the touch samples. Once a stylus is used, finger touches
- * are ignored (resting a palm doesn't draw), and the stylus eraser end or button erases.
+ * with curves through the midpoints of the touch samples.
+ *
+ * - Two fingers zoom and move the page. Once a stylus is used, single finger touches are ignored
+ *   (resting a palm doesn't draw), and the stylus eraser end or button erases.
+ * - Holding still at the end of a stroke turns it into a clean line, circle, ellipse or rectangle.
+ * - The highlighter goes under the ink, so it never covers writing.
+ * - A paper sketch grows when you write near its bottom. On a photo, the page is the photo.
  */
 @SuppressLint("ViewConstructor")
 class SketchView(context: Context) : View(context) {
 
-    enum class Tool { PEN, MARKER, ERASER }
+    enum class Tool { PEN, MARKER, HIGHLIGHTER, ERASER }
 
-    private class Stroke(val tool: Tool, val color: Int, val width: Float, val points: FloatArray)
+    private class Stroke(val tool: Tool, val color: Int, val width: Float, val points: FloatArray, val smooth: Boolean)
 
     var paper: Sketches.Paper = Sketches.Paper.PLAIN
         set(value) { field = value; invalidate() }
@@ -40,10 +49,17 @@ class SketchView(context: Context) : View(context) {
 
     /** Called after every change to what can be undone or redone, and when the ink changes. */
     var onHistoryChanged: (() -> Unit)? = null
+    /** Called with the zoom (1 = the page fits) whenever it changes. */
+    var onZoomChanged: ((Float) -> Unit)? = null
 
-    private val layer: Bitmap = Bitmap.createBitmap(Sketches.WIDTH, Sketches.HEIGHT, Bitmap.Config.ARGB_8888)
-    private val layerCanvas = Canvas(layer)
+    /** The page's height in sketch pixels; its width is always [Sketches.WIDTH]. */
+    var sheetHeight: Int = Sketches.HEIGHT
+        private set
+    private var layer: Bitmap = Bitmap.createBitmap(Sketches.WIDTH, sheetHeight, Bitmap.Config.ARGB_8888)
+    private var layerCanvas = Canvas(layer)
     private var base: Bitmap? = null
+    /** The photo being drawn on, or null for paper. */
+    private var photo: Bitmap? = null
 
     private val strokes = ArrayList<Stroke>()
     private val undone = ArrayList<Stroke>()
@@ -54,15 +70,37 @@ class SketchView(context: Context) : View(context) {
     private val livePath = Path()
     private var liveTool = Tool.PEN
     private var drawing = false
+    private var snapped = false
     private var stylusSeen = false
 
-    private val sheet = RectF()
+    // Holding still: where the pen rested, to snap the stroke into a shape.
+    private var restX = 0f
+    private var restY = 0f
+    private val snapCheck = Runnable { trySnap() }
+
+    // View transform: screen = sketch * scale + (tx, ty).
+    private var fitScale = 1f
     private var scale = 1f
+    private var tx = 0f
+    private var ty = 0f
+    private var laidOut = false
+
+    // Two-finger gesture.
+    private var gesturing = false
+    private var lastFocusX = 0f
+    private var lastFocusY = 0f
+    private var lastSpan = 0f
 
     private val inkPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
+    }
+    private val underPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER)
     }
     private val clearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -71,6 +109,7 @@ class SketchView(context: Context) : View(context) {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
     }
     private val paperPaint = Paint().apply { color = Color.WHITE }
+    private val photoPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val patternPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1F2B4A73; strokeWidth = 2f }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x402B4A73 }
     private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x14000000; style = Paint.Style.STROKE; strokeWidth = 2f }
@@ -79,6 +118,7 @@ class SketchView(context: Context) : View(context) {
     val canRedo: Boolean get() = undone.isNotEmpty()
     /** True once anything was drawn or erased in this session. */
     val hasChanges: Boolean get() = strokes.isNotEmpty()
+    val zoom: Float get() = if (fitScale == 0f) 1f else scale / fitScale
 
     init {
         isFocusable = true
@@ -86,10 +126,20 @@ class SketchView(context: Context) : View(context) {
         setLayerType(LAYER_TYPE_HARDWARE, null)
     }
 
-    /** Starts from an earlier sketch's ink (scaled to the sketch size if needed). */
-    fun setBase(bitmap: Bitmap?) {
-        base = bitmap
-        rebuildLayer()
+    /**
+     * Sets the page: an earlier sketch's ink ([ink], whose height becomes the page height) and,
+     * when drawing on a photo, the [background] photo (the page then has [photoHeight]).
+     */
+    fun setPage(ink: Bitmap?, background: Bitmap?, photoHeight: Int?) {
+        base = ink
+        photo = background
+        val height = when {
+            photoHeight != null -> photoHeight
+            ink != null -> (Sketches.WIDTH.toLong() * ink.height / ink.width.coerceAtLeast(1)).toInt()
+            else -> Sketches.HEIGHT
+        }.coerceIn(Sketches.WIDTH / 4, Sketches.MAX_HEIGHT)
+        resizeSheet(height)
+        if (laidOut) fitToView()
         invalidate()
     }
 
@@ -110,54 +160,76 @@ class SketchView(context: Context) : View(context) {
         onHistoryChanged?.invoke()
     }
 
-    /** The finished ink, or null if the sheet is empty. A copy: the view can keep being used. */
+    /** Back to the whole page width, at the top. */
+    fun resetZoom() {
+        fitToView()
+        invalidate()
+    }
+
+    /** The finished ink, or null if the page is empty. A copy: the view can keep being used. */
     fun exportInk(): Bitmap? {
         val copy = layer.copy(Bitmap.Config.ARGB_8888, false)
         return if (isBlank(copy)) null else copy
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        laidOut = true
+        fitToView()
+    }
+
+    private fun fitToView() {
         val pad = 12f * resources.displayMetrics.density
-        val availableW = w - 2 * pad
-        val availableH = h - 2 * pad
-        scale = min(availableW / Sketches.WIDTH, availableH / Sketches.HEIGHT)
-        val sheetW = Sketches.WIDTH * scale
-        val sheetH = Sketches.HEIGHT * scale
-        val left = (w - sheetW) / 2f
-        val top = (h - sheetH) / 2f
-        sheet.set(left, top, left + sheetW, top + sheetH)
+        val availableW = width - 2 * pad
+        val availableH = height - 2 * pad
+        if (availableW <= 0 || availableH <= 0) return
+        // Fit the width, and a first page's height; taller pages scroll with two fingers.
+        val visibleHeight = if (photo != null) sheetHeight else min(sheetHeight, Sketches.HEIGHT)
+        fitScale = min(availableW / Sketches.WIDTH, availableH / visibleHeight)
+        scale = fitScale
+        tx = (width - Sketches.WIDTH * scale) / 2f
+        val sheetH = sheetHeight * scale
+        ty = if (sheetH < height) (height - sheetH) / 2f else pad
+        onZoomChanged?.invoke(1f)
     }
 
     override fun onDraw(canvas: Canvas) {
+        val w = Sketches.WIDTH.toFloat()
+        val h = sheetHeight.toFloat()
         canvas.save()
-        canvas.translate(sheet.left, sheet.top)
+        canvas.translate(tx, ty)
         canvas.scale(scale, scale)
-        canvas.drawRect(0f, 0f, Sketches.WIDTH.toFloat(), Sketches.HEIGHT.toFloat(), paperPaint)
-        drawPaperPattern(canvas)
-        canvas.drawRect(0f, 0f, Sketches.WIDTH.toFloat(), Sketches.HEIGHT.toFloat(), edgePaint)
+        val p = photo
+        if (p != null) {
+            canvas.drawBitmap(p, null, RectF(0f, 0f, w, h), photoPaint)
+        } else {
+            canvas.drawRect(0f, 0f, w, h, paperPaint)
+            drawPaperPattern(canvas, h)
+        }
+        canvas.drawRect(0f, 0f, w, h, edgePaint)
         // The ink and the live stroke share one offscreen layer, so erasing clears only ink.
-        val saved = canvas.saveLayer(0f, 0f, Sketches.WIDTH.toFloat(), Sketches.HEIGHT.toFloat(), null)
+        val saved = canvas.saveLayer(0f, 0f, w, h, null)
         canvas.drawBitmap(layer, 0f, 0f, null)
         if (drawing && count > 0) {
             val paint = paintFor(liveTool, inkColor, widthFor(liveTool))
             canvas.drawPath(livePath, paint)
-            // The tail from the last curve to the finger, so the ink never lags behind it.
-            if (count >= 2) {
-                val lastMidX = (points[(count - 2) * 2] + points[(count - 1) * 2]) / 2f
-                val lastMidY = (points[(count - 2) * 2 + 1] + points[(count - 1) * 2 + 1]) / 2f
-                canvas.drawLine(lastMidX, lastMidY, points[(count - 1) * 2], points[(count - 1) * 2 + 1], paint)
-            } else {
-                canvas.drawPoint(points[0], points[1], paint)
+            // The tail from the last curve to the pen, so the ink never lags behind it.
+            if (!snapped) {
+                if (count >= 2) {
+                    val lastMidX = (points[(count - 2) * 2] + points[(count - 1) * 2]) / 2f
+                    val lastMidY = (points[(count - 2) * 2 + 1] + points[(count - 1) * 2 + 1]) / 2f
+                    canvas.drawLine(lastMidX, lastMidY, points[(count - 1) * 2], points[(count - 1) * 2 + 1], paint)
+                } else {
+                    canvas.drawPoint(points[0], points[1], paint)
+                }
             }
         }
         canvas.restoreToCount(saved)
         canvas.restore()
     }
 
-    private fun drawPaperPattern(canvas: Canvas) {
+    private fun drawPaperPattern(canvas: Canvas, h: Float) {
         val s = Sketches.PAPER_SPACING
         val w = Sketches.WIDTH.toFloat()
-        val h = Sketches.HEIGHT.toFloat()
         when (paper) {
             Sketches.Paper.PLAIN -> Unit
             Sketches.Paper.LINES -> {
@@ -186,7 +258,17 @@ class SketchView(context: Context) : View(context) {
         val type = event.getToolType(0)
         val isPen = type == MotionEvent.TOOL_TYPE_STYLUS || type == MotionEvent.TOOL_TYPE_ERASER
         if (isPen) stylusSeen = true
-        // Palm rejection: with a stylus around, fingers don't draw.
+
+        // Two fingers: zoom and move, never draw.
+        if (event.pointerCount >= 2 && !isPen) {
+            handleGesture(event)
+            return true
+        }
+        if (gesturing) {
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) gesturing = false
+            return true
+        }
+        // Palm rejection: with a stylus around, a single finger doesn't draw.
         if (stylusSeen && type == MotionEvent.TOOL_TYPE_FINGER) {
             if (drawing) cancelStroke()
             return true
@@ -199,21 +281,20 @@ class SketchView(context: Context) : View(context) {
                     (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
                 startStroke(if (erasing) Tool.ERASER else tool, toSheetX(event.x), toSheetY(event.y))
             }
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                // A second finger means a gesture, not drawing.
-                if (drawing) cancelStroke()
-            }
             MotionEvent.ACTION_MOVE -> {
-                if (!drawing || event.pointerCount > 1) return true
+                if (!drawing || snapped) return true
                 for (h in 0 until event.historySize) {
                     addPoint(toSheetX(event.getHistoricalX(0, h)), toSheetY(event.getHistoricalY(0, h)))
                 }
-                addPoint(toSheetX(event.x), toSheetY(event.y))
+                val x = toSheetX(event.x)
+                val y = toSheetY(event.y)
+                addPoint(x, y)
+                watchForRest(x, y)
                 invalidate()
             }
             MotionEvent.ACTION_UP -> {
                 if (drawing) {
-                    addPoint(toSheetX(event.x), toSheetY(event.y))
+                    if (!snapped) addPoint(toSheetX(event.x), toSheetY(event.y))
                     finishStroke()
                 }
             }
@@ -222,16 +303,99 @@ class SketchView(context: Context) : View(context) {
         return true
     }
 
-    private fun toSheetX(x: Float) = (x - sheet.left) / scale
-    private fun toSheetY(y: Float) = (y - sheet.top) / scale
+    private fun handleGesture(event: MotionEvent) {
+        if (drawing) cancelStroke()
+        // Focus and spread of the fingers still down.
+        val skip = if (event.actionMasked == MotionEvent.ACTION_POINTER_UP) event.actionIndex else -1
+        var sumX = 0f
+        var sumY = 0f
+        var n = 0
+        for (i in 0 until event.pointerCount) {
+            if (i == skip) continue
+            sumX += event.getX(i); sumY += event.getY(i); n++
+        }
+        if (n == 0) return
+        val fx = sumX / n
+        val fy = sumY / n
+        var spread = 0f
+        for (i in 0 until event.pointerCount) {
+            if (i == skip) continue
+            spread += hypot(event.getX(i) - fx, event.getY(i) - fy)
+        }
+        spread /= n
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
+                gesturing = true
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            MotionEvent.ACTION_MOVE -> if (gesturing) {
+                val factor = if (lastSpan > 10f && spread > 10f) spread / lastSpan else 1f
+                val minScale = min(fitScale, (height - 24f * resources.displayMetrics.density) / sheetHeight)
+                val newScale = (scale * factor).coerceIn(minScale, fitScale * 6f)
+                val applied = newScale / scale
+                // Keep the point under the fingers in place while zooming, then follow the move.
+                tx = fx - (lastFocusX - tx) * applied
+                ty = fy - (lastFocusY - ty) * applied
+                scale = newScale
+                clampPan()
+                onZoomChanged?.invoke(zoom)
+                invalidate()
+            }
+        }
+        lastFocusX = fx
+        lastFocusY = fy
+        lastSpan = spread
+    }
+
+    /** Keeps at least part of the page on screen. */
+    private fun clampPan() {
+        val sheetW = Sketches.WIDTH * scale
+        val sheetH = sheetHeight * scale
+        val margin = 48f * resources.displayMetrics.density
+        tx = if (sheetW <= width) (width - sheetW) / 2f else tx.coerceIn(width - sheetW - margin, margin)
+        ty = if (sheetH <= height) ty.coerceIn(0f, height - sheetH) else ty.coerceIn(height - sheetH - margin, margin)
+    }
+
+    private fun toSheetX(x: Float) = (x - tx) / scale
+    private fun toSheetY(y: Float) = (y - ty) / scale
 
     private fun startStroke(strokeTool: Tool, x: Float, y: Float) {
         liveTool = strokeTool
         drawing = true
+        snapped = false
         count = 0
         livePath.reset()
         livePath.moveTo(x, y)
         appendRaw(x, y)
+        restX = x
+        restY = y
+        invalidate()
+    }
+
+    /** Restarts the "held still" timer whenever the pen really moves. */
+    private fun watchForRest(x: Float, y: Float) {
+        if (liveTool == Tool.ERASER) return
+        val still = 10f / scale.coerceAtLeast(0.1f)
+        if (hypot(x - restX, y - restY) > still) {
+            restX = x
+            restY = y
+            removeCallbacks(snapCheck)
+            postDelayed(snapCheck, SNAP_HOLD_MS)
+        }
+    }
+
+    private fun trySnap() {
+        if (!drawing || snapped || liveTool == Tool.ERASER) return
+        val shape = ShapeRecognizer.recognize(points, count) ?: return
+        val p = shape.points
+        count = 0
+        for (i in 0 until p.size / 2) appendRaw(p[i * 2], p[i * 2 + 1])
+        livePath.reset()
+        livePath.moveTo(p[0], p[1])
+        for (i in 1 until p.size / 2) livePath.lineTo(p[i * 2], p[i * 2 + 1])
+        snapped = true
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         invalidate()
     }
 
@@ -259,33 +423,64 @@ class SketchView(context: Context) : View(context) {
     }
 
     private fun finishStroke() {
+        removeCallbacks(snapCheck)
         drawing = false
         if (count == 0) return
-        val stroke = Stroke(liveTool, inkColor, widthFor(liveTool), points.copyOf(count * 2))
+        val stroke = Stroke(liveTool, inkColor, widthFor(liveTool), points.copyOf(count * 2), smooth = !snapped)
+        var lowest = 0f
+        for (i in 0 until count) lowest = max(lowest, points[i * 2 + 1])
         strokes.add(stroke)
         undone.clear()
         drawStroke(layerCanvas, stroke)
         livePath.reset()
         count = 0
+        snapped = false
+        // Writing near the bottom of a paper page adds more paper below.
+        if (photo == null && liveTool != Tool.ERASER && lowest > sheetHeight - Sketches.GROW_MARGIN && sheetHeight < Sketches.MAX_HEIGHT) {
+            resizeSheet(min(sheetHeight + Sketches.GROW_STEP, Sketches.MAX_HEIGHT))
+        }
         invalidate()
         onHistoryChanged?.invoke()
     }
 
     private fun cancelStroke() {
+        removeCallbacks(snapCheck)
         drawing = false
+        snapped = false
         livePath.reset()
         count = 0
         invalidate()
     }
 
+    private fun resizeSheet(height: Int) {
+        if (height == sheetHeight && layer.height == height) {
+            rebuildLayer()
+            return
+        }
+        val old = layer
+        sheetHeight = height
+        layer = Bitmap.createBitmap(Sketches.WIDTH, height, Bitmap.Config.ARGB_8888)
+        layerCanvas = Canvas(layer)
+        rebuildLayer()
+        old.recycle()
+    }
+
     private fun widthFor(strokeTool: Tool): Float = when (strokeTool) {
         Tool.PEN -> floatArrayOf(4f, 8f, 16f)[sizeLevel.coerceIn(0, 2)]
         Tool.MARKER -> floatArrayOf(22f, 36f, 56f)[sizeLevel.coerceIn(0, 2)]
+        Tool.HIGHLIGHTER -> floatArrayOf(28f, 44f, 64f)[sizeLevel.coerceIn(0, 2)]
         Tool.ERASER -> floatArrayOf(24f, 50f, 100f)[sizeLevel.coerceIn(0, 2)]
     }
 
     private fun paintFor(strokeTool: Tool, color: Int, width: Float): Paint = when (strokeTool) {
         Tool.ERASER -> clearPaint.apply { strokeWidth = width }
+        // Under the ink that is already there, see-through, flat ends.
+        Tool.HIGHLIGHTER -> underPaint.apply {
+            this.color = color
+            alpha = 0x70
+            strokeWidth = width
+            strokeCap = Paint.Cap.BUTT
+        }
         Tool.MARKER -> inkPaint.apply {
             this.color = color
             alpha = 0x5C
@@ -310,6 +505,11 @@ class SketchView(context: Context) : View(context) {
         }
         val path = Path()
         path.moveTo(p[0], p[1])
+        if (!stroke.smooth) {
+            for (i in 1 until n) path.lineTo(p[i * 2], p[i * 2 + 1])
+            target.drawPath(path, paint)
+            return
+        }
         for (i in 1 until n) {
             val px = p[(i - 1) * 2]
             val py = p[(i - 1) * 2 + 1]
@@ -323,7 +523,11 @@ class SketchView(context: Context) : View(context) {
 
     private fun rebuildLayer() {
         layer.eraseColor(Color.TRANSPARENT)
-        base?.let { layerCanvas.drawBitmap(it, null, RectF(0f, 0f, Sketches.WIDTH.toFloat(), Sketches.HEIGHT.toFloat()), null) }
+        base?.let { b ->
+            // An earlier sketch keeps its scale: its width is the page width.
+            val h = Sketches.WIDTH.toFloat() * b.height / b.width.coerceAtLeast(1)
+            layerCanvas.drawBitmap(b, null, RectF(0f, 0f, Sketches.WIDTH.toFloat(), h), null)
+        }
         strokes.forEach { drawStroke(layerCanvas, it) }
     }
 
@@ -334,5 +538,14 @@ class SketchView(context: Context) : View(context) {
             if (row.any { (it ushr 24) != 0 }) return false
         }
         return true
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(snapCheck)
+        super.onDetachedFromWindow()
+    }
+
+    private companion object {
+        const val SNAP_HOLD_MS = 550L
     }
 }

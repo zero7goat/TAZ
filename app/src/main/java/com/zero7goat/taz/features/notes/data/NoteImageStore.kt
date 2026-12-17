@@ -105,6 +105,10 @@ class NoteImageStore(baseDir: File) {
         private val REFERENCE_PATTERN =
             Regex("!\\[[^\\]\\n]*\\]\\(" + Regex.escape(URI_SCHEME) + "([^)\\s]+)\\)")
 
+        /** A photo a sketch is drawn on: `![sketch:plain note-image:<photo>](...)`. It counts as used too. */
+        private val SKETCH_BACKGROUND_PATTERN =
+            Regex("!\\[sketch[^\\]\\n ]* " + Regex.escape(URI_SCHEME) + "([^\\]\\s]+)\\]")
+
         fun isValidName(name: String): Boolean = NAME_PATTERN.matches(name)
 
         /** The extension to store an image of [mimeType] under, or null if it is not supported. */
@@ -122,7 +126,7 @@ class NoteImageStore(baseDir: File) {
 
         /** Valid image names referenced in [body]. */
         fun referencedImageNames(body: String): Set<String> =
-            REFERENCE_PATTERN.findAll(body).map { it.groupValues[1] }.filter { isValidName(it) }.toSet()
+            (REFERENCE_PATTERN.findAll(body).map { it.groupValues[1] } + SKETCH_BACKGROUND_PATTERN.findAll(body).map { it.groupValues[1] }).filter { isValidName(it) }.toSet()
 
         /** If [line] is exactly one image reference, the image name; otherwise null. */
         fun imageNameInLine(line: String): String? {

@@ -1,5 +1,7 @@
 package com.zero7goat.taz.features.files.presentation
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.asAndroidBitmap
 import com.zero7goat.taz.core.AppContainer
 import com.zero7goat.taz.core.ui.ItemLockGate
 import com.zero7goat.taz.core.ui.itemLockKey
@@ -126,12 +128,35 @@ private fun DetailContent(file: FileEntity, viewModel: FilesViewModel, onClose: 
     val kind = previewKind(file.mimeType, file.displayName)
     val category = fileCategory(file.mimeType, file.displayName)
     val playable = category == FileCategory.AUDIO || category == FileCategory.VIDEO
+    // Drawing on an image: the decoded photo while the editor is open.
+    var markupPhoto by remember(file.id) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    val canMarkUp = kind == PreviewKind.IMAGE && preview is PreviewState.Image
+    fun startMarkup() {
+        scope.launch {
+            val decoded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                viewModel.resolveBlob(file)?.let { decodeImageForViewer(it, 2400) }
+            }
+            if (decoded == null) showMessage("This image couldn't be opened for drawing")
+            else markupPhoto = decoded.bitmap.asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+        }
+    }
     var playing by rememberSaveable(file.id) { mutableStateOf(false) }
     if (playing && playable && !isMissing) {
         MediaPlayerScreen(file, audioOnly = category == FileCategory.AUDIO, resolveBlob = viewModel::resolveBlob, onClose = { playing = false })
         return
     }
 
+    markupPhoto?.let { photo ->
+        com.zero7goat.taz.features.notes.presentation.PhotoMarkupDialog(
+            photo = photo,
+            onSave = { marked ->
+                val ok = viewModel.importMarkedUp(file, marked, java.io.File(context.cacheDir, "markup"))
+                showMessage(if (ok) "Saved as a new file next to this one" else "Couldn't save the drawing")
+                ok
+            },
+            onDismiss = { markupPhoto = null }
+        )
+    }
     if (viewerOpen && !isMissing && preview !is PreviewState.Failed) {
         when (kind) {
             PreviewKind.IMAGE -> {
@@ -239,6 +264,18 @@ private fun DetailContent(file: FileEntity, viewModel: FilesViewModel, onClose: 
                     }
                 }
                 previewItems(preview, file.displayName, pageWidthPx, onOpenViewer = { viewerOpen = true })
+                if (canMarkUp) {
+                    item(key = "markup") {
+                        androidx.compose.material3.FilledTonalButton(
+                            onClick = { startMarkup() },
+                            modifier = Modifier.padding(top = 12.dp)
+                        ) {
+                            Icon(TazIcons.Pen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.size(8.dp))
+                            Text("Draw on it")
+                        }
+                    }
+                }
                 if (playable && !isMissing) {
                     item(key = "play") {
                         androidx.compose.material3.FilledTonalButton(
