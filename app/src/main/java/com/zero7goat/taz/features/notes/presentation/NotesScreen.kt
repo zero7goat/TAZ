@@ -140,6 +140,14 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier) {
     var tagging by remember { mutableStateOf<Set<String>?>(null) }
     var folderDialog by remember { mutableStateOf<FolderDialog?>(null) }
     val folderLock = rememberFolderLockActions(state.allFolders) { folder, locked -> viewModel.setFolderLocked(folder, locked) }
+    var folderLook by remember { mutableStateOf<com.zero7goat.taz.core.database.FolderEntity?>(null) }
+    folderLook?.let { folder ->
+        com.zero7goat.taz.core.ui.FolderLookDialog(
+            folder = folder,
+            onSave = { icon, color -> viewModel.setFolderLook(folder, icon, color); folderLook = null },
+            onDismiss = { folderLook = null }
+        )
+    }
     var showOptions by remember { mutableStateOf(false) }
 
     val notes = remember(state.notes, sort) { sortNotes(state.notes, sort) }
@@ -280,7 +288,8 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier) {
                             onRename = { folderDialog = FolderDialog.Rename(it) },
                             onMove = { folderDialog = FolderDialog.Move(it) },
                             onDelete = { folder -> folderLock.guard(folder) { folderDialog = FolderDialog.Delete(folder) } },
-                            onToggleLock = if (folderLock.available) folderLock.toggle else null
+                            onToggleLock = if (folderLock.available) folderLock.toggle else null,
+                            onChangeLook = { folderLook = it }
                         )
                     )
                 }

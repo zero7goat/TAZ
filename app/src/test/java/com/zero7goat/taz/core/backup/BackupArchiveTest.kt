@@ -33,7 +33,7 @@ class BackupArchiveTest {
         folders = listOf(
             FolderRecord("f-root", "NOTES", "Work", null, 1L),
             FolderRecord("f-child", "NOTES", "Projects ✨", "f-root", 2L, isLocked = true),
-            FolderRecord("f-files", "FILES", "Scans", null, 3L),
+            FolderRecord("f-files", "FILES", "Scans", null, 3L, icon = "image", color = 3),
             FolderRecord("f-logins", "PASSWORDS", "Banking", null, 4L)
         ),
         notes = listOf(
@@ -47,13 +47,14 @@ class BackupArchiveTest {
             NoteRecord("n2", null, "", "", "", 1L, 1L, false, true, 0)
         ),
         credentials = listOf(
-            CredentialRecord("c1", "f-logins", "Bank", "https://bank.example", "alice", "hunter2-marker", "PIN 1234", true, 5L, 6L)
+            CredentialRecord("c1", "f-logins", "Bank", "https://bank.example", "alice", "hunter2-marker", "PIN 1234", true, 5L, 6L, icon = "bank", color = 5)
         ),
         files = listOf(
             FileRecord("file-1", "f-files", "scan.pdf", "scan.pdf", "application/pdf", 3, "tax, 2026", "Receipt", false, 7L, 8L),
             FileRecord("file-2", null, "gone.txt", "gone.txt", "text/plain", 5, "", "", true, 9L, 9L)
         ),
-        settings = mapOf("themeMode" to "DARK", "hideInRecents" to "true")
+        settings = mapOf("themeMode" to "DARK", "hideInRecents" to "true"),
+        attachments = listOf(AttachmentRecord("LOGIN", "c1", "file-1", 11L), AttachmentRecord("NOTE", "n1", "file-1", 12L))
     )
 
     /** Writes a full encrypted backup to a byte array. "file-2" has no stored copy. */
@@ -102,11 +103,14 @@ class BackupArchiveTest {
         assertEquals(contents.notes, staged.contents.notes)
         assertEquals(contents.files, staged.contents.files)
         assertEquals(contents.settings, staged.contents.settings)
+        assertEquals(contents.attachments, staged.contents.attachments)
         val login = staged.contents.credentials.single()
         assertEquals("alice", login.username)
         assertEquals("hunter2-marker", login.password)
         assertEquals("PIN 1234", login.notes)
         assertEquals("f-logins", login.folderId)
+        assertEquals("bank", login.icon)
+        assertEquals(5, login.color)
         assertArrayEquals(byteArrayOf(1, 2, 3), File(staged.stagedFiles, "file-1").readBytes())
         assertArrayEquals(byteArrayOf(9, 9), File(staged.stagedImages, imageName).readBytes())
         assertEquals(setOf("file-2"), staged.missingFiles)

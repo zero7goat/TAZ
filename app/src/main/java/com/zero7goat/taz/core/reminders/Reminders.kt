@@ -1,5 +1,7 @@
 package com.zero7goat.taz.core.reminders
 
+import com.zero7goat.taz.core.database.FolderModule
+import com.zero7goat.taz.core.database.FolderTree
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -128,10 +130,13 @@ class NoteReminderWorker(context: Context, params: WorkerParameters) : Coroutine
         val app = applicationContext
         if (VaultMode.isDecoy) return Result.success()
         val dao = TazDatabase.getInstance(app).noteDao()
+        // A note in a locked folder is as private as a locked note: no title in the notification.
+        val folders = TazDatabase.getInstance(app).folderDao().getByModule(FolderModule.NOTES.name)
         // A minute of slack, so a reminder never waits for the next run because of timing.
         dao.remindersDue(System.currentTimeMillis() + 60_000L).forEach { note ->
-            val title = if (note.isLocked) "Reminder" else note.title.ifBlank { "Note reminder" }
-            val text = if (note.isLocked) "A locked note in TAZ has a reminder." else note.description.ifBlank { "Open TAZ to see your note." }
+            val private = note.isLocked || FolderTree.lockedBy(folders, note.folderId) { false } != null
+            val title = if (private) "Reminder" else note.title.ifBlank { "Note reminder" }
+            val text = if (private) "A locked note in TAZ has a reminder." else note.description.ifBlank { "Open TAZ to see your note." }
             Reminders.notify(app, ("note:" + note.id).hashCode(), title, text)
             dao.setRemindAt(note.id, null)
         }
@@ -149,6 +154,11 @@ class DailyCheckWorker(context: Context, params: WorkerParameters) : CoroutineWo
         val settings = prefs.current()
         val logins = try {
             CredentialRepository(TazDatabase.getInstance(app).credentialDao(), KeystoreFieldCipher()).decryptAllForBackup().first
+                .let { all ->
+                    // Logins in a locked folder are named like logins with their own lock.
+                    val folders = TazDatabase.getInstance(app).folderDao().getByModule(FolderModule.PASSWORDS.name)
+                    all.map { if (!it.isLocked && FolderTree.lockedBy(folders, it.folderId) { false } != null) it.copy(isLocked = true) else it }
+                }
         } catch (e: Exception) {
             return Result.retry()
         }

@@ -78,12 +78,13 @@ fun LazyGridScope.folderStrip(
 private fun FolderPill(folder: FolderEntity, count: Int, enabled: Boolean, actions: FolderActions) {
     var menuOpen by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
+    val look = lookColors(folder.color)
     Box(modifier = Modifier.alpha(if (enabled) 1f else 0.45f)) {
         Row(
             modifier = Modifier
                 .height(44.dp)
                 .clip(CircleShape)
-                .border(1.dp, scheme.outlineVariant, CircleShape)
+                .then(if (look != null) Modifier.background(look.first) else Modifier.border(1.dp, scheme.outlineVariant, CircleShape))
                 .combinedClickable(
                     enabled = enabled,
                     onClick = { actions.onOpen(folder) },
@@ -93,23 +94,27 @@ private fun FolderPill(folder: FolderEntity, count: Int, enabled: Boolean, actio
                 .padding(start = 14.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val picked = ItemLooks.iconVector(folder.icon)
             Icon(
-                if (folder.isLocked) TazIcons.Lock else TazIcons.Folder,
-                contentDescription = if (folder.isLocked) "Locked folder" else null,
+                picked ?: if (folder.isLocked) TazIcons.Lock else TazIcons.Folder,
+                contentDescription = if (folder.isLocked && picked == null) "Locked folder" else null,
                 modifier = Modifier.size(18.dp),
-                tint = scheme.onSurfaceVariant
+                tint = look?.second ?: scheme.onSurfaceVariant
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = folder.name,
                 modifier = Modifier.padding(end = 6.dp),
-                color = scheme.onSurface,
+                color = look?.second ?: scheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.labelLarge
             )
+            if (folder.isLocked && picked != null) {
+                Icon(TazIcons.Lock, "Locked folder", modifier = Modifier.padding(end = 6.dp).size(14.dp), tint = look?.second ?: scheme.onSurfaceVariant)
+            }
             if (count > 0) {
-                Text(count.toString(), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                Text(count.toString(), color = look?.second ?: scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
             }
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -117,6 +122,9 @@ private fun FolderPill(folder: FolderEntity, count: Int, enabled: Boolean, actio
             DropdownMenuItem(text = { Text("New subfolder") }, leadingIcon = { Icon(TazIcons.FolderPlus, null) }, onClick = { menuOpen = false; actions.onNewSubfolder(folder) })
             DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(TazIcons.Edit, null) }, onClick = { menuOpen = false; actions.onRename(folder) })
             DropdownMenuItem(text = { Text("Move") }, leadingIcon = { Icon(TazIcons.FolderMove, null) }, onClick = { menuOpen = false; actions.onMove(folder) })
+            if (actions.onChangeLook != null) {
+                DropdownMenuItem(text = { Text("Icon and colour") }, leadingIcon = { Icon(TazIcons.Palette, null) }, onClick = { menuOpen = false; actions.onChangeLook.invoke(folder) })
+            }
             if (actions.onToggleLock != null) {
                 DropdownMenuItem(
                     text = { Text(if (folder.isLocked) "Remove lock" else "Lock folder") },

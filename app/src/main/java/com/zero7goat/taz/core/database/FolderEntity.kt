@@ -30,4 +30,10 @@ data class FolderEntity(
     /** Asks for the passcode before the folder opens; its contents stay out of searches until then. */
     @ColumnInfo(defaultValue = "0")
     val isLocked: Boolean = false
+,
+    /** TAZ 2.5. A key from [ItemLooks.icons], or null for the plain folder icon. */
+    val icon: String? = null,
+    /** TAZ 2.5. An index into [ItemLooks.colors]; 0 is the default look. */
+    @ColumnInfo(defaultValue = "0")
+    val color: Int = 0
 )

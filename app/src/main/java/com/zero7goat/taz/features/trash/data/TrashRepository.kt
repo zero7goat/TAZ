@@ -1,5 +1,7 @@
 package com.zero7goat.taz.features.trash.data
 
+import com.zero7goat.taz.core.database.AttachmentDao
+import com.zero7goat.taz.core.database.AttachmentOwner
 import com.zero7goat.taz.core.storage.VaultPaths
 import android.content.Context
 import com.zero7goat.taz.core.database.TazDatabase
@@ -28,7 +30,9 @@ class TrashRepository(
     private val files: FileRepository,
     private val now: () -> Long = { System.currentTimeMillis() },
     /** Removes the tag links of permanently deleted items. */
-    private val tags: TagRepository? = null
+    private val tags: TagRepository? = null,
+    /** Removes the attachment links of permanently deleted notes and logins. */
+    private val attachments: AttachmentDao? = null
 ) {
 
     /** Everything in the trash, most recently deleted first. */
@@ -69,14 +73,14 @@ class TrashRepository(
 
     private suspend fun purge(kind: TrashKind, id: String) {
         when (kind) {
-            TrashKind.NOTE -> notes.purgeNote(id).also { tags?.forgetItem(TagTarget.NOTE, id) }
-            TrashKind.LOGIN -> credentials.purge(id).also { tags?.forgetItem(TagTarget.LOGIN, id) }
+            TrashKind.NOTE -> notes.purgeNote(id).also { tags?.forgetItem(TagTarget.NOTE, id); attachments?.deleteForItem(AttachmentOwner.NOTE.key, id) }
+            TrashKind.LOGIN -> credentials.purge(id).also { tags?.forgetItem(TagTarget.LOGIN, id); attachments?.deleteForItem(AttachmentOwner.LOGIN.key, id) }
             TrashKind.FILE -> files.purge(id).also { tags?.forgetItem(TagTarget.FILE, id) }
         }
     }
 
     private fun List<TrashRow>.toItems(kind: TrashKind) =
-        map { TrashItem(kind = kind, id = it.id, label = it.label, deletedAt = it.deletedAt) }
+        map { TrashItem(kind = kind, id = it.id, label = it.label, deletedAt = it.deletedAt, folderId = it.folderId) }
 
     companion object {
         fun create(context: Context): TrashRepository {
@@ -86,7 +90,8 @@ class TrashRepository(
                 notes = NoteRepository(database.noteDao(), NoteImageStore(VaultPaths.root(app))),
                 credentials = CredentialRepository(database.credentialDao(), KeystoreFieldCipher()),
                 files = FileRepository(database.fileDao(), VaultFileStore(VaultPaths.root(app)), app),
-                tags = TagRepository(database.tagDao())
+                tags = TagRepository(database.tagDao()),
+                attachments = database.attachmentDao()
             )
         }
     }

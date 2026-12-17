@@ -130,6 +130,11 @@ class FilesViewModel(
 
     fun onQueryChange(text: String) = query.update { it.copy(text = text) }
 
+    /** Gives a folder its own icon (null = plain folder) and colour (0 = default). */
+    fun setFolderLook(folder: FolderEntity, icon: String?, color: Int) {
+        viewModelScope.launch { folderRepository.setLook(folder.id, icon, color) }
+    }
+
     /** Locks or unlocks a folder: a locked one asks for the passcode before it opens. */
     fun setFolderLocked(folder: FolderEntity, locked: Boolean) {
         viewModelScope.launch { folderRepository.setLocked(folder.id, locked) }

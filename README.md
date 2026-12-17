@@ -26,6 +26,14 @@ No account. No cloud. No tracking. Everything stays on your phone.
 
 > TAZ is not on the Play Store. You can verify the download with the SHA-256 checksum published in each release.
 
+## New in 2.5
+- **Draw in notes**: sketch or write by hand on plain, lined, grid or dotted paper, with pen, marker and eraser, undo and redo. Smooth with a finger or a stylus (palm rejection, stylus eraser). Tap a sketch to change it
+- **Attach files** to notes and logins; the file stays in Files and removing the link never deletes it
+- **Icons and colours** for folders and logins
+- **Storage**: see what takes space and clear temporary files, unused note images or the trash
+- **A new update screen**: shows what's new, the download size and progress, and walks you through installing
+- **More private**: items in locked folders stay hidden in the trash, the move picker and reminder notifications
+
 ## New in 2.1
 - **A calmer look**: Notes, Passwords and Files show a title, one search bar and your things. Sort, filters and list or grid view sit behind the button in the search bar
 - **Folders inside folders**: folder cards show what they hold; each folder's ⋯ menu has New subfolder, Rename, Move and Delete, and New works inside any folder

@@ -10,6 +10,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.DisposableEffect
 import com.zero7goat.taz.core.AppContainer
 import com.zero7goat.taz.core.fields.CustomFields
+import com.zero7goat.taz.core.ui.AttachmentsSection
+import com.zero7goat.taz.core.database.AttachmentOwner
 import com.zero7goat.taz.core.ui.ItemLockGate
 import com.zero7goat.taz.core.ui.itemLockKey
 import com.zero7goat.taz.core.security.ClipboardGuard
@@ -89,6 +91,7 @@ import com.zero7goat.taz.core.ui.TazIcons
 import com.zero7goat.taz.core.ui.AnimatedIcon
 import com.zero7goat.taz.core.ui.replaceAllText
 import com.zero7goat.taz.features.notes.data.NoteImageStore
+import com.zero7goat.taz.features.notes.domain.Sketches
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
@@ -103,7 +106,7 @@ import androidx.compose.runtime.snapshotFlow
  * and Preview shows it styled.
  */
 @Composable
-fun NoteEditorScreen(noteId: String, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun NoteEditorScreen(noteId: String, onClose: () -> Unit, modifier: Modifier = Modifier, onOpenFile: (String) -> Unit = {}) {
     val appContext = LocalContext.current.applicationContext
     val viewModel: NotesViewModel = viewModel(factory = NotesViewModel.factory(appContext))
     val editor by viewModel.editor.collectAsStateWithLifecycle()
@@ -125,7 +128,7 @@ fun NoteEditorScreen(noteId: String, onClose: () -> Unit, modifier: Modifier = M
         if (editor.noteId == noteId && editor.isLoaded) {
             // A note with its own lock asks for the passcode again before anything is shown.
             ItemLockGate(locked = editor.isLocked && !editor.isNewNote, itemKey = itemLockKey("NOTE", noteId), title = editor.title.ifBlank { "Locked note" }) {
-                EditorContent(editor = editor, viewModel = viewModel, onClose = onClose)
+                EditorContent(editor = editor, viewModel = viewModel, onClose = onClose, onOpenFile = onOpenFile)
             }
         } else {
             // Still loading: back simply leaves.
@@ -138,7 +141,7 @@ fun NoteEditorScreen(noteId: String, onClose: () -> Unit, modifier: Modifier = M
 }
 
 @Composable
-private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onClose: () -> Unit) {
+private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onClose: () -> Unit, onOpenFile: (String) -> Unit) {
     // Text lives in TextFieldState while typing (synchronous, no cursor jumps) and is copied
     // into the ViewModel draft when the editor is left or the app is backgrounded.
     val titleState = rememberTextFieldState(editor.title)
@@ -147,6 +150,8 @@ private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onCl
     var confirmDelete by remember { mutableStateOf(false) }
     // Existing notes open for reading; new notes open ready to type.
     var previewing by rememberSaveable { mutableStateOf(!editor.isNewNote) }
+    // The sketch being drawn: a new one, or one already in the note (by its line).
+    var sketching by remember { mutableStateOf<SketchTarget?>(null) }
     // True once the body has been focused; the formatting bar only acts on the body.
     var bodyActive by remember { mutableStateOf(false) }
     var imageError by remember { mutableStateOf<String?>(null) }
@@ -286,7 +291,8 @@ private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onCl
                     title = titleState.text.toString(),
                     description = descriptionState.text.toString(),
                     body = bodyState.text.toString(),
-                    onBodyChange = { bodyState.replaceAllText(it) }
+                    onBodyChange = { bodyState.replaceAllText(it) },
+                    onEditSketch = { line, ref -> sketching = SketchTarget.Edit(line, ref) }
                 )
                 if (editor.fields.isNotEmpty()) {
                     HorizontalDivider(modifier = Modifier.padding(top = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -305,6 +311,7 @@ private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onCl
                     onRemove = { tagsViewModel.removeTag(TagTarget.NOTE, noteId, it.id) },
                     modifier = Modifier.padding(top = 20.dp)
                 )
+                AttachmentsSection(owner = AttachmentOwner.NOTE, itemId = noteId, onOpenFile = onOpenFile, modifier = Modifier.padding(top = 16.dp))
             } else {
                 if (editor.isNewNote && titleState.text.isBlank() && bodyState.text.isBlank()) {
                     TemplateChips(templates) { template ->
@@ -341,6 +348,7 @@ private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onCl
                     onRemove = { tagsViewModel.removeTag(TagTarget.NOTE, noteId, it.id) },
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
+                AttachmentsSection(owner = AttachmentOwner.NOTE, itemId = noteId, onOpenFile = onOpenFile, modifier = Modifier.padding(bottom = 8.dp))
                 if (editor.fieldsReadable) {
                     CustomFieldsEditor(
                         fields = editor.fields,
@@ -373,9 +381,29 @@ private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onCl
                 body = bodyState,
                 onInsertImage = {
                     pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }
+                },
+                onSketch = { sketching = SketchTarget.New }
             )
         }
+    }
+
+    sketching?.let { target ->
+        SketchEditorDialog(
+            existing = (target as? SketchTarget.Edit)?.ref,
+            onSaved = { name, paper ->
+                sketching = null
+                when (target) {
+                    SketchTarget.New -> if (name != null) bodyState.insertBlockLine(Sketches.markdownFor(name, paper))
+                    is SketchTarget.Edit -> bodyState.replaceAllText(
+                        Sketches.replaceLine(
+                            bodyState.text.toString(), target.lineIndex, target.ref.name,
+                            if (name != null) Sketches.markdownFor(name, paper) else ""
+                        )
+                    )
+                }
+            },
+            onDismiss = { sketching = null }
+        )
     }
 
     if (pickingReminder) {
@@ -457,12 +485,19 @@ private fun EditorContent(editor: EditorUiState, viewModel: NotesViewModel, onCl
     }
 }
 
+/** What the sketch editor is open for. */
+private sealed interface SketchTarget {
+    data object New : SketchTarget
+    data class Edit(val lineIndex: Int, val ref: Sketches.Ref) : SketchTarget
+}
+
 @Composable
 private fun NotePreview(
     title: String,
     description: String,
     body: String,
-    onBodyChange: (String) -> Unit
+    onBodyChange: (String) -> Unit,
+    onEditSketch: (Int, Sketches.Ref) -> Unit = { _, _ -> }
 ) {
     Text(
         text = title.ifBlank { "Untitled" },
@@ -480,7 +515,7 @@ private fun NotePreview(
     Spacer(Modifier.size(16.dp))
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     Spacer(Modifier.size(16.dp))
-    MarkdownText(source = body, onSourceChange = onBodyChange)
+    MarkdownText(source = body, onSourceChange = onBodyChange, onEditSketch = onEditSketch)
 }
 
 @Composable
@@ -529,7 +564,7 @@ private fun BarButton(icon: ImageVector, description: String, onClick: () -> Uni
  * body edits (the text field's own edit history). Scrolls sideways on narrow screens.
  */
 @Composable
-private fun FormattingBar(enabled: Boolean, body: TextFieldState, onInsertImage: () -> Unit) {
+private fun FormattingBar(enabled: Boolean, body: TextFieldState, onInsertImage: () -> Unit, onSketch: () -> Unit = {}) {
     val history = body.undoState
     Column {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -542,6 +577,8 @@ private fun FormattingBar(enabled: Boolean, body: TextFieldState, onInsertImage:
         ) {
             FormatIconButton(TazIcons.Undo, "Undo", enabled && history.canUndo) { history.undo() }
             FormatIconButton(TazIcons.Redo, "Redo", enabled && history.canRedo) { history.redo() }
+            FormatIconButton(TazIcons.Pen, "Sketch", true, onSketch)
+            FormatIconButton(TazIcons.Image, "Insert image", enabled, onInsertImage)
             IconButton(onClick = { body.wrapSelection("**", "**", "bold") }, enabled = enabled) {
                 Text("B", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
             }
@@ -558,7 +595,6 @@ private fun FormattingBar(enabled: Boolean, body: TextFieldState, onInsertImage:
                 body.toggleLinePrefix("- [ ] ", recognised = listOf("- [ ] ", "- [x] ", "- [X] "))
             }
             FormatIconButton(TazIcons.Link, "Link", enabled) { body.insertLink() }
-            FormatIconButton(TazIcons.Image, "Insert image", enabled, onInsertImage)
         }
     }
 }

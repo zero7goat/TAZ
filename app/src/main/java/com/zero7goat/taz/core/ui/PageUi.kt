@@ -420,7 +420,9 @@ class FolderActions(
     val onMove: (FolderEntity) -> Unit,
     val onDelete: (FolderEntity) -> Unit,
     /** Locks or unlocks a folder; null hides the option (no app lock set). */
-    val onToggleLock: ((FolderEntity) -> Unit)? = null
+    val onToggleLock: ((FolderEntity) -> Unit)? = null,
+    /** Opens the icon and colour picker; null hides the option. */
+    val onChangeLook: ((FolderEntity) -> Unit)? = null
 )
 
 /**

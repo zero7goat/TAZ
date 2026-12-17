@@ -9,7 +9,10 @@ data class TrashItem(
     val kind: TrashKind,
     val id: String,
     val label: String,
-    val deletedAt: Long
+    val deletedAt: Long,
+    val folderId: String? = null,
+    /** In a locked folder that is not open: the list shows no name until the folder is opened. */
+    val hidden: Boolean = false
 )
 
 /** How long deleted items stay in the trash, and the date arithmetic around it. Pure functions. */

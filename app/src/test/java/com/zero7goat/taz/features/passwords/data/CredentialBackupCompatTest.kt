@@ -33,6 +33,9 @@ class CredentialBackupCompatTest {
         override suspend fun setLocked(id: String, locked: Boolean) {
             rows[id]?.let { rows[id] = it.copy(isLocked = locked) }
         }
+        override suspend fun setLook(id: String, icon: String?, color: Int) {
+            rows[id]?.let { rows[id] = it.copy(icon = icon, color = color) }
+        }
         override suspend fun clearHistory(id: String) {
             rows[id]?.let { rows[id] = it.copy(historyCipher = null) }
         }

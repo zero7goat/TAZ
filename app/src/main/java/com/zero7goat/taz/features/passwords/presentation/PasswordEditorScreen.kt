@@ -13,6 +13,12 @@ import com.zero7goat.taz.core.AppContainer
 import com.zero7goat.taz.core.transfer.SharedLogin
 import com.zero7goat.taz.core.transfer.ShareLoginQrDialog
 import com.zero7goat.taz.core.fields.CustomField
+import com.zero7goat.taz.core.ui.AttachmentsSection
+import com.zero7goat.taz.core.database.AttachmentOwner
+import com.zero7goat.taz.core.ui.LookPickerDialog
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import com.zero7goat.taz.core.ui.ItemLockGate
 import com.zero7goat.taz.core.ui.itemLockKey
 import com.zero7goat.taz.core.tags.TagTarget
@@ -104,7 +110,7 @@ private const val HIDDEN_PASSWORD = "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\
  * is excluded from screenshots and the recent-apps preview.
  */
 @Composable
-fun PasswordEditorScreen(credentialId: String, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun PasswordEditorScreen(credentialId: String, onClose: () -> Unit, modifier: Modifier = Modifier, onOpenFile: (String) -> Unit = {}) {
     val appContext = LocalContext.current.applicationContext
     val viewModel: PasswordsViewModel = viewModel(factory = PasswordsViewModel.factory(appContext))
     val editor by viewModel.editor.collectAsStateWithLifecycle()
@@ -121,7 +127,7 @@ fun PasswordEditorScreen(credentialId: String, onClose: () -> Unit, modifier: Mo
         val draft = viewModel.draft
         when {
             isThisLogin && editor.status == EditorStatus.Ready && draft != null ->
-                EditorContent(editor = editor, draft = draft, viewModel = viewModel, onClose = onClose)
+                EditorContent(editor = editor, draft = draft, viewModel = viewModel, onClose = onClose, onOpenFile = onOpenFile)
 
             isThisLogin && editor.status == EditorStatus.Unreadable ->
                 UnreadableContent(
@@ -151,7 +157,8 @@ private fun EditorContent(
     editor: CredentialEditorUi,
     draft: CredentialDraft,
     viewModel: PasswordsViewModel,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onOpenFile: (String) -> Unit
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -174,6 +181,18 @@ private fun EditorContent(
     var generatorTarget by remember { mutableStateOf<String?>(null) }
     var suggestingUsername by remember { mutableStateOf(false) }
     var sharingQr by remember { mutableStateOf(false) }
+    var changingLook by remember { mutableStateOf(false) }
+    editor.saved?.takeIf { changingLook }?.let { saved ->
+        val savedCategory = Categories.resolve(saved.category, categories)
+        LookPickerDialog(
+            title = saved.serviceName,
+            initialIcon = saved.icon,
+            initialColor = saved.color,
+            defaultIcon = { modifier -> LoginDefaultIcon(saved.serviceName, savedCategory, modifier) },
+            onSave = { icon, color -> viewModel.setEditorLook(icon, color); changingLook = false },
+            onDismiss = { changingLook = false }
+        )
+    }
     val appLockOn by AppContainer.lockManager(context).hasPasscode.collectAsStateWithLifecycle()
     val openedItems by AppContainer.lockManager(context).unlockedItems.collectAsStateWithLifecycle()
     // A login with its own lock that has not been opened yet: nothing can be shown or edited.
@@ -323,7 +342,8 @@ private fun EditorContent(
                                         showMessage("Old password copied. It will be cleared shortly.")
                                     },
                                     onClearHistory = { viewModel.clearEditorHistory() },
-                                    onShareQr = { sharingQr = true }
+                                    onShareQr = { sharingQr = true },
+                                    onChangeLook = { changingLook = true }
                                 )
                             }
                         }
@@ -333,6 +353,13 @@ private fun EditorContent(
                             onEdit = { pickingTags = true },
                             onRemove = { tag -> tagsViewModel.removeTag(TagTarget.LOGIN, loginId, tag.id) },
                             modifier = Modifier.padding(top = 20.dp)
+                        )
+                        if (!gated) AttachmentsSection(
+                            owner = AttachmentOwner.LOGIN,
+                            itemId = loginId,
+                            onOpenFile = onOpenFile,
+                            canAttach = saved != null,
+                            modifier = Modifier.padding(top = 16.dp)
                         )
                         if (saved != null && !(editing)) {
                             Text(
@@ -528,10 +555,11 @@ private fun ViewBody(
     onCopyField: (CustomField) -> Unit,
     onCopyOldPassword: (String) -> Unit,
     onShareQr: () -> Unit,
-    onClearHistory: () -> Unit
+    onClearHistory: () -> Unit,
+    onChangeLook: () -> Unit = {}
 ) {
     Row(modifier = Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        CategoryBadge(category.icon, size = 44.dp)
+        LoginBadge(detail.serviceName, detail.icon, detail.color, category, size = 44.dp, modifier = Modifier.clip(CircleShape).clickable(onClickLabel = "Change icon and colour", onClick = onChangeLook))
         Spacer(Modifier.size(14.dp))
         Column {
             Text(

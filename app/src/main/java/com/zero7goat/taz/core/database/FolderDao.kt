@@ -33,6 +33,9 @@ interface FolderDao {
     @Query("UPDATE folders SET isLocked = :locked WHERE id = :id")
     suspend fun setLocked(id: String, locked: Boolean)
 
+    @Query("UPDATE folders SET icon = :icon, color = :color WHERE id = :id")
+    suspend fun setLook(id: String, icon: String?, color: Int)
+
     @Query("DELETE FROM folders WHERE id = :id")
     suspend fun deleteById(id: String)
 

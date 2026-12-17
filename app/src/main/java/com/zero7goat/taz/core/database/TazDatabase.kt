@@ -33,9 +33,10 @@ import com.zero7goat.taz.features.passwords.data.CredentialEntity
     entities = [
         FolderEntity::class, NoteEntity::class, CredentialEntity::class, FileEntity::class,
         TagEntity::class, ItemTagEntity::class, CategoryEntity::class, NoteFieldsEntity::class,
-        AppLinkEntity::class, NoteVersionEntity::class, NoteTemplateEntity::class, PasskeyEntity::class
+        AppLinkEntity::class, NoteVersionEntity::class, NoteTemplateEntity::class, PasskeyEntity::class,
+        AttachmentEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 abstract class TazDatabase : RoomDatabase() {
@@ -57,6 +58,8 @@ abstract class TazDatabase : RoomDatabase() {
     abstract fun noteHistoryDao(): NoteHistoryDao
 
     abstract fun passkeyDao(): PasskeyDao
+
+    abstract fun attachmentDao(): AttachmentDao
 
     companion object {
         // DO NOT RENAME: existing user data depends on this exact value (see DataIdentityTest).

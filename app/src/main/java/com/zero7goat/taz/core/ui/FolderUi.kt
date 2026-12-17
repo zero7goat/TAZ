@@ -54,7 +54,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.zero7goat.taz.core.AppContainer
+import com.zero7goat.taz.core.database.FolderAccess
 import com.zero7goat.taz.core.database.FolderEntity
+import com.zero7goat.taz.core.database.FolderTree
 import kotlinx.coroutines.launch
 
 /**
@@ -228,6 +231,29 @@ fun FolderPickerSheet(
     val byId = remember(folders) { folders.associateBy { it.id } }
     val start = currentFolderIds.singleOrNull()?.takeIf { it in byId }
     var browsingId by rememberSaveable { mutableStateOf(start) }
+    val access = rememberFolderAccess()
+    val lockManager = AppContainer.lockManager(androidx.compose.ui.platform.LocalContext.current)
+    var unlocking by remember { mutableStateOf<FolderEntity?>(null) }
+    // Opening a locked folder here asks for the passcode first, so its subfolders stay private.
+    val browseInto: (FolderEntity) -> Unit = { folder ->
+        val blocker = FolderTree.lockedBy(folders, folder.id, access::isOpened)
+        if (blocker == null) browsingId = folder.id else unlocking = folder
+    }
+    unlocking?.let { folder ->
+        PasscodeCheckDialog(
+            title = "Open \"${folder.name}\"",
+            message = "This folder is locked. Enter your passcode to see its folders.",
+            onVerified = {
+                FolderTree.lockedBy(folders, folder.id, access::isOpened)?.let { lockManager.markItemUnlocked(FolderAccess.key(it.id)) }
+                generateSequence(folder) { f -> f.parentId?.let { byId[it] } }
+                    .filter { it.isLocked }
+                    .forEach { lockManager.markItemUnlocked(FolderAccess.key(it.id)) }
+                unlocking = null
+                browsingId = folder.id
+            },
+            onDismiss = { unlocking = null }
+        )
+    }
     // A folder deleted while the sheet is open falls back to the top level.
     val browsing = browsingId?.takeIf { it in byId }
     var creating by remember { mutableStateOf(false) }
@@ -278,9 +304,9 @@ fun FolderPickerSheet(
                     items(shown, key = { it.id }) { folder ->
                         PickerRow(
                             title = folder.name,
-                            subtitle = folders.count { it.parentId == folder.id }
+                            subtitle = if (folder.isLocked && !access.isOpened(folder.id)) "Locked" else folders.count { it.parentId == folder.id }
                                 .takeIf { it > 0 }?.let { if (it == 1) "1 folder" else "$it folders" },
-                            onClick = { browsingId = folder.id }
+                            onClick = { browseInto(folder) }
                         )
                     }
                     item(key = "new-folder") {

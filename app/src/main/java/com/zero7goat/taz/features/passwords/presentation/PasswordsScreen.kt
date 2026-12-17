@@ -45,6 +45,8 @@ import com.zero7goat.taz.core.settings.ListPage
 import com.zero7goat.taz.core.settings.ViewOptions
 import com.zero7goat.taz.core.settings.ViewPrefs
 import com.zero7goat.taz.core.tags.TagTarget
+import com.zero7goat.taz.core.ui.ItemLooks
+import com.zero7goat.taz.core.ui.lookColors
 import com.zero7goat.taz.core.ui.FolderLockGate
 import com.zero7goat.taz.core.ui.rememberFolderLockActions
 import com.zero7goat.taz.core.ui.ActiveFilter
@@ -122,6 +124,14 @@ fun PasswordsScreen(
     var tagging by remember { mutableStateOf<Set<String>?>(null) }
     var folderDialog by remember { mutableStateOf<FolderDialog?>(null) }
     val folderLock = rememberFolderLockActions(state.allFolders) { folder, locked -> viewModel.setFolderLocked(folder, locked) }
+    var folderLook by remember { mutableStateOf<com.zero7goat.taz.core.database.FolderEntity?>(null) }
+    folderLook?.let { folder ->
+        com.zero7goat.taz.core.ui.FolderLookDialog(
+            folder = folder,
+            onSave = { icon, color -> viewModel.setFolderLook(folder, icon, color); folderLook = null },
+            onDismiss = { folderLook = null }
+        )
+    }
     var showOptions by remember { mutableStateOf(false) }
     var showGenerator by remember { mutableStateOf(false) }
 
@@ -271,25 +281,28 @@ fun PasswordsScreen(
                                     onRename = { folderDialog = FolderDialog.Rename(it) },
                                     onMove = { folderDialog = FolderDialog.Move(it) },
                                     onDelete = { folder -> folderLock.guard(folder) { folderDialog = FolderDialog.Delete(folder) } },
-                                    onToggleLock = if (folderLock.available) folderLock.toggle else null
+                                    onToggleLock = if (folderLock.available) folderLock.toggle else null,
+                            onChangeLook = { folderLook = it }
                                 )
                             )
                             if (items.isNotEmpty()) gridLabel("label-logins", "Logins")
                         }
                         items(items, key = { it.id }, span = { GridItemSpan(maxLineSpan) }, contentType = { "login" }) { item ->
                             val category = Categories.resolve(item.category, state.categories)
-                            val (container, content) = badgeColors(item.serviceName)
                             PageRow(
                                 selected = item.id in selection,
                                 selecting = selecting,
                                 onOpen = { onOpenCredential(item.id) },
                                 onToggle = { toggle(item.id) },
                                 leading = {
-                                    if (category.key == Categories.LOGIN.key) {
-                                        RowBadge(container, content, text = item.serviceName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?")
-                                    } else {
-                                        val (iconContainer, iconContent) = badgeColors(category.key)
-                                        RowBadge(iconContainer, iconContent, icon = category.icon.vector())
+                                    val seed = if (category.key == Categories.LOGIN.key) item.serviceName else category.key
+                                    val (container, content) = lookColors(item.color) ?: badgeColors(seed)
+                                    val picked = ItemLooks.iconVector(item.icon)
+                                    when {
+                                        picked != null -> RowBadge(container, content, icon = picked)
+                                        category.key == Categories.LOGIN.key ->
+                                            RowBadge(container, content, text = item.serviceName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?")
+                                        else -> RowBadge(container, content, icon = category.icon.vector())
                                     }
                                 }
                             ) {

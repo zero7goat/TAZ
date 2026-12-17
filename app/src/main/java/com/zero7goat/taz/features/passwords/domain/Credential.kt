@@ -14,7 +14,9 @@ data class CredentialListItem(
     val category: String = Categories.LOGIN.key,
     val isLocked: Boolean = false,
     val updatedAt: Long = 0L,
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    val icon: String? = null,
+    val color: Int = 0
 )
 
 /** A fully decrypted login. [toString] hides secrets so accidental logging cannot leak them. */
@@ -34,7 +36,10 @@ data class CredentialDetail(
     /** Earlier passwords, newest first. */
     val history: List<PasswordHistoryEntry> = emptyList(),
     /** Asks for the passcode again before it opens. */
-    val isLocked: Boolean = false
+    val isLocked: Boolean = false,
+    /** Its own icon key and colour index (TAZ 2.5); null and 0 are the default look. */
+    val icon: String? = null,
+    val color: Int = 0
 ) {
     override fun toString(): String = "CredentialDetail(id=$id, secrets=hidden)"
 }

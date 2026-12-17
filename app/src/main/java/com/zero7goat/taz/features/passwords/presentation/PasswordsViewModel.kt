@@ -239,6 +239,11 @@ class PasswordsViewModel(
         categoryFilter.value = key
     }
 
+    /** Gives a folder its own icon (null = plain folder) and colour (0 = default). */
+    fun setFolderLook(folder: FolderEntity, icon: String?, color: Int) {
+        viewModelScope.launch { folderRepository.setLook(folder.id, icon, color) }
+    }
+
     /** Locks or unlocks a folder: a locked one asks for the passcode before it opens. */
     fun setFolderLocked(folder: FolderEntity, locked: Boolean) {
         viewModelScope.launch { folderRepository.setLocked(folder.id, locked) }
@@ -414,7 +419,9 @@ class PasswordsViewModel(
                     category = row.category,
                     isLocked = row.isLocked,
                     updatedAt = row.updatedAt,
-                    createdAt = row.createdAt
+                    createdAt = row.createdAt,
+                    icon = row.icon,
+                    color = row.color
                 )
             }
         }
@@ -581,6 +588,18 @@ class PasswordsViewModel(
             editorLock.withLock {
                 repository.setLocked(id, locked)
                 _editor.update { it.copy(saved = it.saved?.copy(isLocked = locked)) }
+            }
+        }
+    }
+
+    /** Gives the open login its own icon (null = default badge) and colour (0 = default). */
+    fun setEditorLook(icon: String?, color: Int) {
+        val id = _editor.value.credentialId ?: return
+        if (_editor.value.saved == null) return
+        viewModelScope.launch {
+            editorLock.withLock {
+                repository.setLook(id, icon, color)
+                _editor.update { it.copy(saved = it.saved?.copy(icon = icon, color = color)) }
             }
         }
     }

@@ -60,7 +60,7 @@ interface NoteDao {
     @Query("UPDATE notes SET deletedAt = NULL WHERE id = :id")
     suspend fun restoreFromTrash(id: String)
 
-    @Query("SELECT id, title AS label, deletedAt FROM notes WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
+    @Query("SELECT id, title AS label, deletedAt, folderId FROM notes WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
     fun observeTrash(): Flow<List<TrashRow>>
 
     @Query("SELECT id FROM notes WHERE deletedAt IS NOT NULL AND deletedAt < :cutoff")

@@ -163,7 +163,7 @@ private fun TrashRow(item: TrashItem, now: Long, onRestore: () -> Unit, onDelete
     }
 }
 
-private fun TrashItem.displayLabel(): String = label.ifBlank { "Untitled" }
+private fun TrashItem.displayLabel(): String = if (hidden) "In a locked folder" else label.ifBlank { "Untitled" }
 
 private fun TrashKind.label(): String = when (this) {
     TrashKind.NOTE -> "Note"

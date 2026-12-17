@@ -1,5 +1,7 @@
 package com.zero7goat.taz.core.backup
 
+import com.zero7goat.taz.core.database.AttachmentEntity
+import com.zero7goat.taz.core.ui.ItemLooks
 import com.zero7goat.taz.features.autofill.AppLinkEntity
 import com.zero7goat.taz.features.notes.data.NoteTemplateEntity
 import com.zero7goat.taz.core.storage.VaultFileCipher
@@ -115,7 +117,8 @@ class BackupService(
                     tagLinks = database.tagDao().getAllLinks(),
                     categories = database.categoryDao().getAll(),
                     templates = database.noteHistoryDao().getAllTemplates(),
-                    appLinks = database.appLinkDao().getAll()
+                    appLinks = database.appLinkDao().getAll(),
+                    attachments = database.attachmentDao().getAll()
                 )
             }
             val scope = currentCoroutineContext()
@@ -175,7 +178,8 @@ class BackupService(
         val tagLinks: List<ItemTagEntity>,
         val categories: List<CategoryEntity>,
         val templates: List<NoteTemplateEntity>,
-        val appLinks: List<AppLinkEntity>
+        val appLinks: List<AppLinkEntity>,
+        val attachments: List<AttachmentEntity> = emptyList()
     )
 
     private fun toContents(
@@ -190,7 +194,7 @@ class BackupService(
         fun folderIn(folderId: String?, module: String) = folderId?.takeIf { moduleOf[it] == module }
         return BackupContents(
             folders = snapshot.folders.map {
-                FolderRecord(it.id, it.module, it.name, it.parentId?.takeIf { p -> moduleOf[p] == it.module }, it.createdAt, it.isLocked)
+                FolderRecord(it.id, it.module, it.name, it.parentId?.takeIf { p -> moduleOf[p] == it.module }, it.createdAt, it.isLocked, it.icon, it.color)
             },
             notes = snapshot.notes.map {
                 NoteRecord(
@@ -207,7 +211,7 @@ class BackupService(
                     websiteUrl = it.websiteUrl, username = it.username, password = it.password,
                     notes = it.notes, isFavorite = it.isFavorite, createdAt = it.createdAt,
                     updatedAt = it.updatedAt, category = it.category, fields = it.fields,
-                    history = it.history, isLocked = it.isLocked
+                    history = it.history, isLocked = it.isLocked, icon = it.icon, color = it.color
                 )
             },
             tags = snapshot.tags.map { TagRecord(it.id, it.name, it.createdAt) },
@@ -235,7 +239,9 @@ class BackupService(
             appLinks = run {
                 val active = logins.mapTo(HashSet()) { it.id }
                 snapshot.appLinks.filter { it.credentialId in active }.map { AppLinkRecord(it.packageName, it.credentialId, it.createdAt) }
-            }
+            },
+            // The reader drops links to items or files the backup leaves out (the trash, say).
+            attachments = snapshot.attachments.map { AttachmentRecord(it.itemType, it.itemId, it.fileId, it.createdAt) }
         )
     }
 
@@ -333,7 +339,7 @@ class BackupService(
                         database.fileDao().deleteAll()
                         database.folderDao().deleteAll()
                         database.folderDao().insertAll(parentsFirst(contents.folders).map {
-                            FolderEntity(it.id, it.module, it.name, it.parentId, it.createdAt, it.isLocked)
+                            FolderEntity(it.id, it.module, it.name, it.parentId, it.createdAt, it.isLocked, ItemLooks.safeIcon(it.icon), ItemLooks.safeColor(it.color))
                         })
                         database.noteDao().insertAll(contents.notes.map { it.toEntity() })
                         database.noteDao().insertAllFields(noteFieldEntities)
@@ -341,6 +347,7 @@ class BackupService(
                         database.appLinkDao().let { dao -> contents.appLinks.forEach { dao.upsert(AppLinkEntity(it.packageName, it.credentialId, it.createdAt)) } }
                         contents.noteTemplates.forEach { database.noteHistoryDao().upsertTemplate(NoteTemplateEntity(it.id, it.name, it.title, it.body, it.createdAt)) }
                         database.fileDao().insertAll(contents.files.map { it.toEntity(vault) })
+                        database.attachmentDao().let { dao -> contents.attachments.forEach { dao.upsert(AttachmentEntity(it.itemType, it.itemId, it.fileId, it.createdAt)) } }
                         database.categoryDao().insertAll(contents.categories.map {
                             CategoryEntity(it.id, it.name, it.icon, it.fieldsJson, it.createdAt)
                         })
@@ -442,7 +449,8 @@ class BackupService(
 private fun CredentialRecord.toDetail() = CredentialDetail(
     id = id, folderId = folderId, serviceName = serviceName, username = username, password = password,
     websiteUrl = websiteUrl, notes = notes, isFavorite = isFavorite, createdAt = createdAt, updatedAt = updatedAt,
-    category = category, fields = fields, history = history, isLocked = isLocked
+    category = category, fields = fields, history = history, isLocked = isLocked,
+    icon = ItemLooks.safeIcon(icon), color = ItemLooks.safeColor(color)
 )
 
 private fun NoteRecord.toEntity() = NoteEntity(

@@ -183,8 +183,10 @@ class NoteRepository(
      */
     suspend fun cleanupUnusedImages() {
         val store = images ?: return
-        val bodies = noteDao.getAllBodies()
-        if (bodies.isEmpty()) return
+        val current = noteDao.getAllBodies()
+        if (current.isEmpty()) return
+        // Earlier versions count too: restoring one must not show a missing image.
+        val bodies = current + (history?.getAllVersionBodies() ?: emptyList())
         withContext(Dispatchers.IO) { store.deleteUnreferenced(bodies, olderThanMs = ORPHAN_MIN_AGE_MS) }
     }
 

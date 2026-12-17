@@ -204,8 +204,30 @@ object TazMigrations {
         }
     }
 
+    /**
+     * Version 10 (TAZ 2.5). Folders and logins get an optional icon and colour (null and 0 keep the
+     * old look), and a new table links files to notes and logins. Nothing existing is rewritten.
+     */
+    val MIGRATION_9_10_SQL: List<String> = listOf(
+        "ALTER TABLE `folders` ADD COLUMN `icon` TEXT",
+        "ALTER TABLE `folders` ADD COLUMN `color` INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE `credentials` ADD COLUMN `icon` TEXT",
+        "ALTER TABLE `credentials` ADD COLUMN `color` INTEGER NOT NULL DEFAULT 0",
+        "CREATE TABLE IF NOT EXISTS `attachments` (`itemType` TEXT NOT NULL, `itemId` TEXT NOT NULL, " +
+            "`fileId` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`itemType`, `itemId`, `fileId`), " +
+            "FOREIGN KEY(`fileId`) REFERENCES `files`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "CREATE INDEX IF NOT EXISTS `index_attachments_itemType_itemId` ON `attachments` (`itemType`, `itemId`)",
+        "CREATE INDEX IF NOT EXISTS `index_attachments_fileId` ON `attachments` (`fileId`)"
+    )
+
+    val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_9_10_SQL.forEach { db.execSQL(it) }
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
-        MIGRATION_7_8, MIGRATION_8_9
+        MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10
     )
 }

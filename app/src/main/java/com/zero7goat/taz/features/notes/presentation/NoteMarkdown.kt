@@ -38,6 +38,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.zero7goat.taz.core.ui.TazIcons
 import com.zero7goat.taz.features.notes.data.NoteImageStore
+import com.zero7goat.taz.features.notes.domain.Sketches
 
 // Supported syntax (stored as plain text in the note body):
 //   **bold**   *italic*   ==highlight==   [text](https://address)
@@ -50,6 +51,7 @@ private sealed interface Block {
     data class Quote(val text: String) : Block
     data class Task(val lineIndex: Int, val checked: Boolean, val text: String) : Block
     data class Image(val name: String) : Block
+    data class Sketch(val lineIndex: Int, val ref: Sketches.Ref) : Block
     data object Blank : Block
 }
 
@@ -62,9 +64,11 @@ private fun parseBlocks(source: String): List<Block> =
         val line = rawLine.trimEnd('\r')
         val task = TaskPattern.matchEntire(line)
         val quote = QuotePattern.matchEntire(line)
+        val sketch = Sketches.parse(line)
         val imageName = NoteImageStore.imageNameInLine(line)
         when {
             line.isBlank() -> Block.Blank
+            sketch != null -> Block.Sketch(index, sketch)
             imageName != null -> Block.Image(imageName)
             task != null -> Block.Task(
                 lineIndex = index,
@@ -84,7 +88,9 @@ private fun parseBlocks(source: String): List<Block> =
 fun MarkdownText(
     source: String,
     onSourceChange: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Opens a sketch to keep drawing (line index and sketch); null makes sketches read-only. */
+    onEditSketch: ((Int, Sketches.Ref) -> Unit)? = null
 ) {
     val uriHandler = LocalUriHandler.current
     val openLink: (String) -> Unit = { url ->
@@ -114,6 +120,12 @@ fun MarkdownText(
                 Block.Blank -> Spacer(Modifier.height(8.dp))
 
                 is Block.Image -> NoteImage(name = block.name, modifier = Modifier.padding(vertical = 4.dp))
+
+                is Block.Sketch -> NoteSketch(
+                    ref = block.ref,
+                    onEdit = onEditSketch?.let { edit -> { edit(block.lineIndex, block.ref) } },
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
 
                 is Block.Paragraph -> Text(
                     text = remember(block.text, highlightColor) {

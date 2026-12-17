@@ -106,6 +106,9 @@ class CredentialRepository(
         val history = PasswordHistory.afterSave(oldHistory, oldPassword, input.password, timestamp)
         // The extra lock is changed only by setLocked; an edit never switches it off by accident.
         val locked = previous?.isLocked ?: input.isLocked
+        // The icon and colour are changed only by setLook, never by an edit.
+        val icon = previous?.icon
+        val color = previous?.color ?: 0
 
         val entity = CredentialEntity(
             id = input.id,
@@ -122,7 +125,9 @@ class CredentialRepository(
             category = input.category,
             fieldsCipher = encryptFields(input.id, fields),
             historyCipher = encryptHistory(input.id, history),
-            isLocked = locked
+            isLocked = locked,
+            icon = icon,
+            color = color
         )
         dao.upsert(entity)
         synchronized(usernameCache) { usernameCache.remove(input.id) }
@@ -141,7 +146,9 @@ class CredentialRepository(
             category = input.category,
             fields = fields,
             history = history,
-            isLocked = locked
+            isLocked = locked,
+            icon = icon,
+            color = color
         )
     }
 
@@ -236,7 +243,9 @@ class CredentialRepository(
             category = detail.category,
             fieldsCipher = encryptFields(detail.id, CustomFields.normalize(detail.fields)),
             historyCipher = encryptHistory(detail.id, detail.history),
-            isLocked = detail.isLocked
+            isLocked = detail.isLocked,
+            icon = detail.icon,
+            color = detail.color
         )
 
     fun clearCache() {
@@ -257,7 +266,9 @@ class CredentialRepository(
         category = entity.category,
         fields = decryptFields(entity),
         history = decryptHistoryOrEmpty(entity),
-        isLocked = entity.isLocked
+        isLocked = entity.isLocked,
+        icon = entity.icon,
+        color = entity.color
     )
 
     private fun decryptFields(entity: CredentialEntity): List<CustomField> {
@@ -329,6 +340,9 @@ class CredentialRepository(
 
     /** Turns the extra passcode check for this login on or off. */
     suspend fun setLocked(id: String, locked: Boolean) = dao.setLocked(id, locked)
+
+    /** Sets the icon (null for the default badge) and colour (0 for the default) of a login. */
+    suspend fun setLook(id: String, icon: String?, color: Int) = dao.setLook(id, icon, color)
 
     /** Forgets the earlier passwords of a login. */
     suspend fun clearHistory(id: String) = dao.clearHistory(id)

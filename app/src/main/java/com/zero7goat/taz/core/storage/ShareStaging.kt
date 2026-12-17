@@ -15,7 +15,7 @@ import java.util.UUID
  */
 object ShareStaging {
 
-    private const val SHARE_DIR = "share"
+    internal const val SHARE_DIR = "share"
 
     fun authority(context: Context): String = "${context.packageName}.fileprovider"
 

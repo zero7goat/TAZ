@@ -16,7 +16,10 @@ data class FolderRecord(
     val parentId: String?,
     val createdAt: Long,
     /** TAZ 2.4. Optional: older backups have no value, and older versions ignore it. */
-    val isLocked: Boolean = false
+    val isLocked: Boolean = false,
+    /** TAZ 2.5. Optional. */
+    val icon: String? = null,
+    val color: Int = 0
 )
 
 data class NoteRecord(
@@ -54,7 +57,10 @@ class CredentialRecord(
     val fields: List<CustomField> = emptyList(),
     /** Format version 3 (TAZ 2.0): earlier passwords, newest first. */
     val history: List<PasswordHistoryEntry> = emptyList(),
-    val isLocked: Boolean = false
+    val isLocked: Boolean = false,
+    /** TAZ 2.5. Optional: older backups have none. */
+    val icon: String? = null,
+    val color: Int = 0
 ) {
     override fun toString(): String = "CredentialRecord(id=$id, secrets=hidden)"
 }
@@ -92,7 +98,9 @@ data class BackupContents(
     val categories: List<CategoryRecord> = emptyList(),
     /** Format version 3 (TAZ 2.0): the user's note templates and which logins were picked for which apps. */
     val noteTemplates: List<NoteTemplateRecord> = emptyList(),
-    val appLinks: List<AppLinkRecord> = emptyList()
+    val appLinks: List<AppLinkRecord> = emptyList(),
+    /** TAZ 2.5: files attached to notes and logins. Optional (kept in the extras entry). */
+    val attachments: List<AttachmentRecord> = emptyList()
 )
 
 /** A tag (format version 2). */
@@ -109,3 +117,5 @@ data class NoteTemplateRecord(val id: String, val name: String, val title: Strin
 
 /** An app a login was picked for in autofill (format version 3). */
 data class AppLinkRecord(val packageName: String, val credentialId: String, val createdAt: Long)
+
+data class AttachmentRecord(val itemType: String, val itemId: String, val fileId: String, val createdAt: Long)

@@ -1,0 +1,271 @@
+package com.zero7goat.taz.core.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.zero7goat.taz.core.AppContainer
+import com.zero7goat.taz.core.database.AttachmentEntity
+import com.zero7goat.taz.core.database.AttachmentOwner
+import com.zero7goat.taz.core.database.FolderAccess
+import com.zero7goat.taz.core.database.FolderModule
+import com.zero7goat.taz.core.database.FolderTree
+import com.zero7goat.taz.core.database.TazDatabase
+import com.zero7goat.taz.core.storage.FileAccess
+import com.zero7goat.taz.core.storage.VaultFileStore
+import com.zero7goat.taz.core.storage.VaultPaths
+import com.zero7goat.taz.features.files.data.FileEntity
+import com.zero7goat.taz.features.files.data.FileRepository
+import com.zero7goat.taz.features.files.data.ImportResult
+import com.zero7goat.taz.features.files.domain.formatFileSize
+import com.zero7goat.taz.features.files.presentation.fileIconFor
+import kotlinx.coroutines.launch
+
+/**
+ * The files attached to a note or login, with a button to attach more. Attaching only links a file
+ * that lives in Files (or is added to Files first), so removing an attachment never deletes it.
+ * A file in a locked folder that is not open shows no name and asks for the passcode to open.
+ */
+@Composable
+fun AttachmentsSection(
+    owner: AttachmentOwner,
+    itemId: String,
+    onOpenFile: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    /** False while the item cannot be changed (not saved yet, say): the list still shows. */
+    canAttach: Boolean = true
+) {
+    val context = LocalContext.current
+    val database = remember(context) { TazDatabase.getInstance(context.applicationContext) }
+    val dao = remember(database) { database.attachmentDao() }
+    val attached by remember(owner, itemId) { dao.observeFiles(owner.key, itemId) }.collectAsState(emptyList())
+    val folders by remember(database) { database.folderDao().observeByModule(FolderModule.FILES.name) }.collectAsState(emptyList())
+    val access = rememberFolderAccess()
+    val lock = remember(context) { AppContainer.lockManager(context) }
+    val scope = rememberCoroutineScope()
+    val snackbar = LocalSnackbar.current
+    var picking by remember { mutableStateOf(false) }
+    var unlockFor by remember { mutableStateOf<FileEntity?>(null) }
+
+    if (attached.isEmpty() && !canAttach) return
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(TazIcons.Paperclip, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.size(8.dp))
+            Text(
+                if (attached.isEmpty()) "Attachments" else "Attachments · ${attached.size}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            if (canAttach) TextButton(onClick = { picking = true }) { Text("Attach") }
+        }
+        attached.forEach { file ->
+            val hidden = access.hides(folders, file.folderId)
+            AttachmentRow(
+                file = file,
+                hidden = hidden,
+                onOpen = { if (hidden) unlockFor = file else onOpenFile(file.id) },
+                onRemove = if (canAttach) {
+                    {
+                        scope.launch {
+                            dao.delete(owner.key, itemId, file.id)
+                            snackbar?.showSnackbar("Attachment removed. The file is still in Files.")
+                        }
+                    }
+                } else null
+            )
+        }
+    }
+
+    unlockFor?.let { file ->
+        val blocker = FolderTree.lockedBy(folders, file.folderId, access::isOpened)
+        PasscodeCheckDialog(
+            title = "Open attachment",
+            message = "This file is in a locked folder. Enter your passcode to open it.",
+            onVerified = {
+                blocker?.let { lock.markItemUnlocked(FolderAccess.key(it.id)) }
+                unlockFor = null
+                onOpenFile(file.id)
+            },
+            onDismiss = { unlockFor = null }
+        )
+    }
+
+    if (picking) {
+        AttachPicker(
+            alreadyAttached = attached.mapTo(HashSet()) { it.id },
+            onPick = { fileId ->
+                picking = false
+                scope.launch { dao.upsert(AttachmentEntity(owner.key, itemId, fileId, System.currentTimeMillis())) }
+            },
+            onDismiss = { picking = false }
+        )
+    }
+}
+
+@Composable
+private fun AttachmentRow(file: FileEntity, hidden: Boolean, onOpen: () -> Unit, onRemove: (() -> Unit)?) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(scheme.surfaceContainerLow)
+            .clickable(onClickLabel = "Open", onClick = onOpen)
+            .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier.size(36.dp).background(scheme.secondaryContainer, RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                if (hidden) TazIcons.Lock else fileIconFor(file.mimeType, file.displayName),
+                null,
+                modifier = Modifier.size(20.dp),
+                tint = scheme.onSecondaryContainer
+            )
+        }
+        Spacer(Modifier.size(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                if (hidden) "File in a locked folder" else file.displayName,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyLarge,
+                color = scheme.onSurface
+            )
+            Text(
+                if (hidden) "Tap and enter your passcode to open" else formatFileSize(file.sizeBytes),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant
+            )
+        }
+        if (onRemove != null) {
+            IconButton(onClick = onRemove) {
+                Icon(TazIcons.Close, contentDescription = "Remove attachment", tint = scheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/**
+ * Picks a file to attach: one already in Files (not in the trash, not hidden by a locked folder),
+ * or one from the phone, which is added to Files first.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AttachPicker(alreadyAttached: Set<String>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val database = remember(context) { TazDatabase.getInstance(context.applicationContext) }
+    val allFiles by remember(database) { database.fileDao().observeAll() }.collectAsState(emptyList())
+    val folders by remember(database) { database.folderDao().observeByModule(FolderModule.FILES.name) }.collectAsState(emptyList())
+    val access = rememberFolderAccess()
+    val scope = rememberCoroutineScope()
+    val snackbar = LocalSnackbar.current
+    val query = rememberTextFieldState()
+    var importing by remember { mutableStateOf(false) }
+
+    val importFromPhone = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        importing = true
+        scope.launch {
+            val app = context.applicationContext
+            val repository = FileRepository(database.fileDao(), VaultFileStore(VaultPaths.root(app)), app, cipher = FileAccess.cipher())
+            when (val result = repository.importUri(uri, folderId = null)) {
+                is ImportResult.Imported -> onPick(result.file.id)
+                is ImportResult.Failed -> {
+                    importing = false
+                    snackbar?.showSnackbar("Couldn't add that file. Try another one.")
+                }
+            }
+        }
+    }
+
+    val needle = query.text.toString().trim()
+    val choices = remember(allFiles, folders, access, needle, alreadyAttached) {
+        allFiles.filter { file ->
+            file.deletedAt == null && file.id !in alreadyAttached && !access.hides(folders, file.folderId) &&
+                (needle.isEmpty() || file.displayName.contains(needle, ignoreCase = true))
+        }.sortedByDescending { it.updatedAt }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(modifier = Modifier.padding(horizontal = 20.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Attach a file", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "The file stays in Files. Removing it here later never deletes it.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(
+                onClick = { importFromPhone.launch(arrayOf("*/*")) },
+                enabled = !importing
+            ) {
+                Icon(TazIcons.Import, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(if (importing) "Adding…" else "Add from this phone")
+            }
+            OutlinedTextField(
+                state = query,
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Search your files") },
+                leadingIcon = { Icon(TazIcons.Search, null) },
+                lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine
+            )
+            if (choices.isEmpty()) {
+                Text(
+                    if (needle.isEmpty()) "No files to attach yet. Add one from this phone." else "No files match \"$needle\".",
+                    modifier = Modifier.padding(vertical = 24.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                LazyColumn(modifier = Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(choices, key = { it.id }) { file ->
+                        AttachmentRow(file = file, hidden = false, onOpen = { onPick(file.id) }, onRemove = null)
+                    }
+                }
+            }
+            Spacer(Modifier.size(12.dp))
+        }
+    }
+}

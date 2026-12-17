@@ -50,6 +50,12 @@ data class CredentialEntity(
     /** Asks for the passcode again before the login opens, even while TAZ is unlocked. */
     @ColumnInfo(defaultValue = "0")
     val isLocked: Boolean = false
+,
+    /** TAZ 2.5. A key from ItemLooks.icons, or null for the letter or category badge. */
+    val icon: String? = null,
+    /** TAZ 2.5. An index into ItemLooks.colors; 0 is the default look. */
+    @ColumnInfo(defaultValue = "0")
+    val color: Int = 0
 ) {
     // Ciphertext is never printed.
     override fun toString(): String = "CredentialEntity(id=$id)"
@@ -67,7 +73,9 @@ data class CredentialListRow(
     val updatedAt: Long,
     val category: String,
     val createdAt: Long,
-    val isLocked: Boolean = false
+    val isLocked: Boolean = false,
+    val icon: String? = null,
+    val color: Int = 0
 ) {
     override fun toString(): String = "CredentialListRow(id=$id)"
 }

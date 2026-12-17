@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
  */
 object FileAccess {
 
-    private const val VIEW_DIR = "view"
+    internal const val VIEW_DIR = "view"
 
     fun cipher() = VaultFileCipher(KeystoreFieldCipher())
 

@@ -8,6 +8,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface FileDao {
+    /** Every file, in the trash or not, for the storage page. */
+    @Query("SELECT * FROM files")
+    suspend fun getAllForStorage(): List<FileEntity>
+
 
     @Insert
     suspend fun insert(file: FileEntity)
@@ -67,7 +71,7 @@ interface FileDao {
     @Query("UPDATE files SET deletedAt = NULL, displayName = :displayName WHERE id = :id")
     suspend fun restoreFromTrash(id: String, displayName: String)
 
-    @Query("SELECT id, displayName AS label, deletedAt FROM files WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
+    @Query("SELECT id, displayName AS label, deletedAt, folderId FROM files WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
     fun observeTrash(): Flow<List<TrashRow>>
 
     @Query("SELECT id FROM files WHERE deletedAt IS NOT NULL AND deletedAt < :cutoff")

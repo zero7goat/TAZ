@@ -135,6 +135,7 @@ private fun ClipboardClearTimeout.label() = when (this) {
 fun SettingsScreen(
     onMessage: (String) -> Unit,
     onOpenTrash: () -> Unit,
+    onOpenStorage: () -> Unit = {},
     onOpenPasswordHealth: () -> Unit,
     onOpenTags: () -> Unit,
     onOpenCategories: () -> Unit,
@@ -219,7 +220,7 @@ fun SettingsScreen(
                 SettingRow("Lock now", null, icon = TazIcons.Lock) { viewModel.lock.lockNow() }
             }
             Spacer(Modifier.height(8.dp))
-            SettingRow("Check for updates", "Version $installedVersion", icon = TazIcons.Import) { UpdateController.check(context) }
+            SettingRow("Check for updates", "Version $installedVersion", icon = TazIcons.Download) { UpdateController.check(context) }
             Text(
                 text = "TAZ works offline. No account, no cloud, no tracking.\nIt only goes online when you check for updates.",
                 modifier = Modifier
@@ -351,6 +352,8 @@ fun SettingsScreen(
             SettingRow("Tags", null, icon = TazIcons.Tag) { onOpenTags() }
             RowDivider()
             SettingRow("Trash", null, icon = TazIcons.Trash) { onOpenTrash() }
+            RowDivider()
+            SettingRow("Storage", "See what takes space and free some up", icon = TazIcons.Storage) { onOpenStorage() }
             RowDivider()
             SettingRow("Reminders", null, icon = TazIcons.Calendar) { dialog = SettingsDialog.RemindersChoice }
         }
@@ -717,7 +720,7 @@ private enum class SettingsSection(val title: String, val summary: String, val i
     APPEARANCE("Appearance", "Theme, font, text size", TazIcons.Palette),
     PASSWORDS("Passwords and autofill", "Autofill, password health, two-factor codes", TazIcons.Key),
     BACKUP("Backup and transfer", "Backups, import and export", TazIcons.Backup),
-    ORGANISE("Organise", "Tags, trash, reminders", TazIcons.Tag)
+    ORGANISE("Organise", "Tags, trash, storage, reminders", TazIcons.Tag)
 }
 
 /** The first page of Settings: one row per group. */

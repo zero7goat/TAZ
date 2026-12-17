@@ -7,5 +7,7 @@ package com.zero7goat.taz.core.database
 data class TrashRow(
     val id: String,
     val label: String,
-    val deletedAt: Long
+    val deletedAt: Long,
+    /** The folder it was in, so the trash can keep the name of an item in a locked folder hidden. */
+    val folderId: String? = null
 )

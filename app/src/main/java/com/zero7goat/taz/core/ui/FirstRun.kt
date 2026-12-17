@@ -38,7 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /** The versionCode whose "What's new" this build shows. */
-const val WHATS_NEW_VERSION = 8
+const val WHATS_NEW_VERSION = 9
 
 private class Page(val icon: ImageVector, val title: String, val text: String)
 
@@ -94,16 +94,18 @@ fun WelcomeScreen(onDone: (setUpLock: Boolean) -> Unit) {
     }
 }
 
-/** Shown once after updating to 2.4. */
+/** Shown once after updating to 2.5. */
 @Composable
 fun WhatsNewScreen(onDone: () -> Unit) {
     val items = remember {
         listOf(
-            Page(TazIcons.Shield, "Know if someone tried", "If a wrong passcode was typed while you were away, TAZ tells you how many times and when, right after you unlock. Your own typos while unlocking don't count."),
-            Page(TazIcons.Lock, "Lock a folder", "Long-press any folder and choose Lock folder. It asks for your passcode before it opens, and what is inside stays out of searches until then. Needs the app lock."),
-            Page(TazIcons.Archive, "Archive notes", "Keep old notes without cluttering the list. Long-press notes and choose More > Archive, or use the ⋮ menu in a note. Find them again in Sort and view > Archived notes."),
-            Page(TazIcons.Phone, "Move to a new phone", "Settings > Backup and transfer > Move to a new phone walks you through it: back up, copy the file, restore."),
-            Page(TazIcons.Info, "Coming from 2.2 or older?", "2.3 added Check for updates in Settings. 2.2 brought autosave, smarter search, quick copy and checklist progress.")
+            Page(TazIcons.Pen, "Draw in notes", "Tap the pen in a note's toolbar to sketch or write by hand, on plain, lined, grid or dotted paper. Works with a finger or a stylus; tap a sketch to change it."),
+            Page(TazIcons.Paperclip, "Attach files", "Add files to a note or a login, like a scanned card next to its login. Attached files stay in Files too."),
+            Page(TazIcons.Palette, "Icons and colours", "Give folders and logins their own icon and colour. Long-press a folder, or tap a login's icon."),
+            Page(TazIcons.Storage, "Storage", "Settings > Organise > Storage shows what takes space and frees some up in a tap."),
+            Page(TazIcons.Download, "Nicer updates", "Check for updates now shows what's new and walks you through each step."),
+            Page(TazIcons.Lock, "More private", "Items in locked folders stay hidden in the trash, the move picker and reminder notifications."),
+            Page(TazIcons.Info, "Coming from 2.3 or older?", "2.4 added folder locks, a notes archive and alerts after a wrong passcode.")
         )
     }
     Column(
@@ -113,7 +115,7 @@ fun WhatsNewScreen(onDone: () -> Unit) {
             .padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("What's new in TAZ 2.4", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(vertical = 16.dp))
+        Text("What's new in TAZ 2.5", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(vertical = 16.dp))
         Column(
             Modifier
                 .weight(1f)

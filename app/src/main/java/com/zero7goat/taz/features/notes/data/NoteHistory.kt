@@ -43,6 +43,10 @@ data class NoteTemplateEntity(
 
 @Dao
 interface NoteHistoryDao {
+    /** Bodies of every saved version, so images they show are not cleaned up. */
+    @Query("SELECT body FROM note_versions")
+    suspend fun getAllVersionBodies(): List<String>
+
     @Insert
     suspend fun insertVersion(version: NoteVersionEntity)
 

@@ -60,6 +60,7 @@ import com.zero7goat.taz.core.AppShortcuts
 import com.zero7goat.taz.core.ui.TazIcons
 import com.zero7goat.taz.features.passwords.presentation.PasswordHealthScreen
 import com.zero7goat.taz.features.trash.presentation.TrashScreen
+import com.zero7goat.taz.features.storage.StorageScreen
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
@@ -103,6 +104,7 @@ private sealed interface Screen {
     data class PasswordEditor(val id: String) : Screen
     data class FileViewer(val id: String) : Screen
     data object Trash : Screen
+    data object Storage : Screen
     data object PasswordHealth : Screen
     data object Tags : Screen
     data object Categories : Screen
@@ -130,8 +132,13 @@ fun AppNavigation(modifier: Modifier = Modifier) {
     var editingCredentialId by rememberSaveable { mutableStateOf<String?>(null) }
     // The stored file being viewed (only its id is saved).
     var viewingFileId by rememberSaveable { mutableStateOf<String?>(null) }
+    // A file opened from a note's or login's attachments: shown on top, Back returns to the item.
+    var attachmentFileId by rememberSaveable { mutableStateOf<String?>(null) }
+    val closeFile: () -> Unit = { if (attachmentFileId != null) attachmentFileId = null else viewingFileId = null }
+    val openAttachment: (String) -> Unit = { attachmentFileId = it }
     // Full-screen tools opened from Settings and Passwords.
     var showTrash by rememberSaveable { mutableStateOf(false) }
+    var showStorage by rememberSaveable { mutableStateOf(false) }
     var showPasswordHealth by rememberSaveable { mutableStateOf(false) }
     var showTags by rememberSaveable { mutableStateOf(false) }
     var showCategories by rememberSaveable { mutableStateOf(false) }
@@ -193,6 +200,7 @@ fun AppNavigation(modifier: Modifier = Modifier) {
                 editingCredentialId = null
                 viewingFileId = null
                 showTrash = false
+                showStorage = false
                 showPasswordHealth = false
                 editingNoteId = UUID.randomUUID().toString()
             }
@@ -232,13 +240,16 @@ fun AppNavigation(modifier: Modifier = Modifier) {
     val openNoteId = editingNoteId
     val openCredentialId = editingCredentialId
     val openFileId = viewingFileId
+    val openAttachmentId = attachmentFileId
     val screen: Screen = when {
+        openAttachmentId != null -> Screen.FileViewer(openAttachmentId)
         openNoteId != null -> Screen.NoteEditor(openNoteId)
         openCredentialId != null -> Screen.PasswordEditor(openCredentialId)
         openFileId != null -> Screen.FileViewer(openFileId)
         showSearch -> Screen.Search
         showPasswordHealth -> Screen.PasswordHealth
         showTrash -> Screen.Trash
+        showStorage -> Screen.Storage
         showTags -> Screen.Tags
         showCategories -> Screen.Categories
         showCodes -> Screen.Codes
@@ -270,6 +281,7 @@ fun AppNavigation(modifier: Modifier = Modifier) {
             onOpenFile = { viewingFileId = it },
             onOpenHealth = { showPasswordHealth = true },
             onOpenTrash = { showTrash = true },
+            onOpenStorage = { showStorage = true },
             onOpenTags = { showTags = true },
             onOpenCategories = { showCategories = true },
             onOpenCodes = { showCodes = true },
@@ -298,9 +310,9 @@ fun AppNavigation(modifier: Modifier = Modifier) {
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 when (screen) {
-                    is Screen.NoteEditor -> key(screen.id) { ContentFrame { NoteEditorScreen(noteId = screen.id, onClose = { editingNoteId = null }, modifier = Modifier.fillMaxSize()) } }
-                    is Screen.PasswordEditor -> key(screen.id) { ContentFrame { PasswordEditorScreen(credentialId = screen.id, onClose = { editingCredentialId = null }, modifier = Modifier.fillMaxSize()) } }
-                    is Screen.FileViewer -> key(screen.id) { ContentFrame { FileDetailScreen(fileId = screen.id, onClose = { viewingFileId = null }, modifier = Modifier.fillMaxSize()) } }
+                    is Screen.NoteEditor -> key(screen.id) { ContentFrame { NoteEditorScreen(noteId = screen.id, onClose = { editingNoteId = null }, modifier = Modifier.fillMaxSize(), onOpenFile = openAttachment) } }
+                    is Screen.PasswordEditor -> key(screen.id) { ContentFrame { PasswordEditorScreen(credentialId = screen.id, onClose = { editingCredentialId = null }, modifier = Modifier.fillMaxSize(), onOpenFile = openAttachment) } }
+                    is Screen.FileViewer -> key(screen.id) { ContentFrame { FileDetailScreen(fileId = screen.id, onClose = closeFile, modifier = Modifier.fillMaxSize()) } }
                     else -> Unit
                 }
             }
@@ -355,20 +367,22 @@ fun AppNavigation(modifier: Modifier = Modifier) {
                 NoteEditorScreen(
                     noteId = current.id,
                     onClose = { editingNoteId = null },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    onOpenFile = openAttachment
                 )
             }
             is Screen.PasswordEditor -> ContentFrame {
                 PasswordEditorScreen(
                     credentialId = current.id,
                     onClose = { editingCredentialId = null },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    onOpenFile = openAttachment
                 )
             }
             is Screen.FileViewer -> ContentFrame {
                 FileDetailScreen(
                     fileId = current.id,
-                    onClose = { viewingFileId = null },
+                    onClose = closeFile,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -381,6 +395,14 @@ fun AppNavigation(modifier: Modifier = Modifier) {
             }
             Screen.Trash -> ContentFrame {
                 TrashScreen(onClose = { showTrash = false }, modifier = Modifier.fillMaxSize())
+            }
+            Screen.Storage -> ContentFrame {
+                StorageScreen(
+                    onClose = { showStorage = false },
+                    onOpenFile = { viewingFileId = it },
+                    onOpenTrash = { showTrash = true },
+                    modifier = Modifier.fillMaxSize()
+                )
             }
             Screen.Tags -> ContentFrame {
                 TagsScreen(onClose = { showTags = false }, modifier = Modifier.fillMaxSize())
@@ -413,6 +435,7 @@ private fun ShellContent(
     onOpenFile: (String) -> Unit,
     onOpenHealth: () -> Unit,
     onOpenTrash: () -> Unit,
+    onOpenStorage: () -> Unit,
     onOpenTags: () -> Unit,
     onOpenCategories: () -> Unit,
     onOpenCodes: () -> Unit,
@@ -460,6 +483,7 @@ private fun ShellContent(
                                 Route.Settings -> SettingsScreen(
                                     onMessage = showMessage,
                                     onOpenTrash = onOpenTrash,
+                                    onOpenStorage = onOpenStorage,
                                     onOpenPasswordHealth = onOpenHealth,
                                     onOpenTags = onOpenTags,
                                     onOpenCategories = onOpenCategories,
@@ -479,7 +503,7 @@ private fun ShellContent(
 private val Screen.depth: Int
     get() = when (this) {
         Screen.Shell -> 0
-        Screen.Search, Screen.Trash, Screen.PasswordHealth, Screen.Tags, Screen.Categories, Screen.Codes -> 1
+        Screen.Search, Screen.Trash, Screen.Storage, Screen.PasswordHealth, Screen.Tags, Screen.Categories, Screen.Codes -> 1
         is Screen.NoteEditor, is Screen.PasswordEditor, is Screen.FileViewer -> 2
     }
 

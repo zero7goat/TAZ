@@ -157,7 +157,7 @@ class BackupArchiveWriter(private val checkCancelled: () -> Unit = {}) {
         zip.putJson(BackupPaths.SETTINGS, JSONObject(contents.settings as Map<*, *>).toString())
         zip.putJson(BackupPaths.TAGS, tagsJson(contents.tags, contents.tagLinks))
         zip.putJson(BackupPaths.CATEGORIES, categoriesJson(contents.categories))
-        zip.putJson(BackupPaths.EXTRAS, extrasJson(contents.noteTemplates, contents.appLinks))
+        zip.putJson(BackupPaths.EXTRAS, extrasJson(contents.noteTemplates, contents.appLinks, contents.attachments))
 
         // Photos, PDFs and archives rarely compress: favor speed for file contents.
         zip.setLevel(Deflater.BEST_SPEED)
@@ -296,7 +296,8 @@ class BackupArchiveReader(
                 tagLinks = tagsText?.let { parseTagLinks(it) }.orEmpty(),
                 categories = json[BackupPaths.CATEGORIES]?.let { parseCategories(it) }.orEmpty(),
                 noteTemplates = json[BackupPaths.EXTRAS]?.let { parseTemplates(it) }.orEmpty(),
-                appLinks = json[BackupPaths.EXTRAS]?.let { parseAppLinks(it) }.orEmpty()
+                appLinks = json[BackupPaths.EXTRAS]?.let { parseAppLinks(it) }.orEmpty(),
+                attachments = json[BackupPaths.EXTRAS]?.let { parseAttachments(it) }.orEmpty()
             ).withoutDanglingTagLinks()
             validate(contents, manifest, filesDir)
             return StagedBackup(
@@ -419,7 +420,9 @@ class BackupArchiveReader(
             name = it.getString("name"),
             parentId = it.optStringOrNull("parentId"),
             createdAt = it.getLong("createdAt"),
-            isLocked = it.optBoolean("isLocked", false)
+            isLocked = it.optBoolean("isLocked", false),
+            icon = it.optStringOrNull("icon"),
+            color = it.optInt("color", 0)
         )
     }
 
@@ -457,7 +460,9 @@ class BackupArchiveReader(
             category = it.optString("category", "login").ifBlank { "login" }.take(MAX_ID_LENGTH),
             fields = parseFieldList(it),
             history = parseHistory(it),
-            isLocked = it.optBoolean("isLocked", false)
+            isLocked = it.optBoolean("isLocked", false),
+            icon = it.optStringOrNull("icon"),
+            color = it.optInt("color", 0)
         )
     }
 
@@ -474,6 +479,12 @@ class BackupArchiveReader(
                 it.getString("id").take(MAX_ID_LENGTH), it.optString("name").take(60),
                 it.optString("title"), it.optString("body"), it.optLong("createdAt", 0L)
             )
+        }
+
+    private fun parseAttachments(text: String): List<AttachmentRecord> =
+        (JSONObject(text).optJSONArray("attachments") ?: JSONArray()).objects().mapNotNull {
+            val type = it.optString("itemType").takeIf { t -> t == "NOTE" || t == "LOGIN" } ?: return@mapNotNull null
+            AttachmentRecord(type, it.getString("itemId").take(MAX_ID_LENGTH), it.getString("fileId").take(MAX_ID_LENGTH), it.optLong("createdAt", 0L))
         }
 
     private fun parseAppLinks(text: String): List<AppLinkRecord> =
@@ -522,7 +533,11 @@ class BackupArchiveReader(
         val kept = tagLinks.filter { link -> link.tagId in tagIds && items[link.itemType]?.contains(link.itemId) == true }.distinct()
         val loginIds = items.getValue("LOGIN")
         val keptApps = appLinks.filter { it.credentialId in loginIds }.distinctBy { it.packageName to it.credentialId }
-        return if (kept.size == tagLinks.size && keptApps.size == appLinks.size) this else copy(tagLinks = kept, appLinks = keptApps)
+        val fileIds = items.getValue("FILE")
+        val keptAttachments = attachments.filter { it.fileId in fileIds && items[it.itemType]?.contains(it.itemId) == true }
+            .distinctBy { Triple(it.itemType, it.itemId, it.fileId) }
+        return if (kept.size == tagLinks.size && keptApps.size == appLinks.size && keptAttachments.size == attachments.size) this
+        else copy(tagLinks = kept, appLinks = keptApps, attachments = keptAttachments)
     }
 
     private fun parseFiles(text: String): List<FileRecord> = JSONArray(text).objects().map {
@@ -618,6 +633,8 @@ private fun foldersJson(folders: List<FolderRecord>): String = JSONArray().also 
                 .put("parentId", it.parentId ?: JSONObject.NULL)
                 .put("createdAt", it.createdAt)
                 .put("isLocked", it.isLocked)
+                .put("icon", it.icon ?: JSONObject.NULL)
+                .put("color", it.color)
         )
     }
 }.toString()
@@ -662,6 +679,8 @@ private fun credentialsJson(credentials: List<CredentialRecord>): String = JSONA
                 .put("fields", JSONArray(CustomFields.encode(it.fields)))
                 .put("history", JSONArray(PasswordHistory.encode(it.history)))
                 .put("isLocked", it.isLocked)
+                .put("icon", it.icon ?: JSONObject.NULL)
+                .put("color", it.color)
         )
     }
 }.toString()
@@ -715,7 +734,7 @@ private fun JSONArray?.strings(): List<String> =
 
 private fun JSONObject.optStringOrNull(key: String): String? = if (isNull(key)) null else getString(key)
 
-private fun extrasJson(templates: List<NoteTemplateRecord>, links: List<AppLinkRecord>): String = JSONObject()
+private fun extrasJson(templates: List<NoteTemplateRecord>, links: List<AppLinkRecord>, attachments: List<AttachmentRecord> = emptyList()): String = JSONObject()
     .put("templates", JSONArray().also { array ->
         templates.forEach {
             array.put(JSONObject().put("id", it.id).put("name", it.name).put("title", it.title).put("body", it.body).put("createdAt", it.createdAt))
@@ -723,5 +742,10 @@ private fun extrasJson(templates: List<NoteTemplateRecord>, links: List<AppLinkR
     })
     .put("appLinks", JSONArray().also { array ->
         links.forEach { array.put(JSONObject().put("packageName", it.packageName).put("credentialId", it.credentialId).put("createdAt", it.createdAt)) }
+    })
+    .put("attachments", JSONArray().also { array ->
+        attachments.forEach {
+            array.put(JSONObject().put("itemType", it.itemType).put("itemId", it.itemId).put("fileId", it.fileId).put("createdAt", it.createdAt))
+        }
     })
     .toString()

@@ -37,6 +37,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.wrapContentSize
+import com.zero7goat.taz.core.ui.ItemLooks
+import com.zero7goat.taz.core.ui.badgeColors
+import com.zero7goat.taz.core.ui.lookColors
+import com.zero7goat.taz.features.passwords.domain.Categories
 import com.zero7goat.taz.core.ui.TazIcons
 import com.zero7goat.taz.features.passwords.domain.CategoryIcon
 import com.zero7goat.taz.features.passwords.domain.LoginCategory
@@ -169,6 +174,46 @@ fun CategoryPickerSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+/** What a login shows without a picked icon: its first letter for logins, else the category icon. */
+@Composable
+fun LoginDefaultIcon(serviceName: String, category: LoginCategory, modifier: Modifier = Modifier) {
+    if (category.key == Categories.LOGIN.key) {
+        Text(
+            serviceName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+            modifier = modifier.wrapContentSize(),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+    } else {
+        Icon(category.icon.vector(), null, modifier = modifier)
+    }
+}
+
+/**
+ * A login's round badge: its picked icon and colour (TAZ 2.5), or else the letter / category icon
+ * in the soft colour that comes from its name.
+ */
+@Composable
+fun LoginBadge(serviceName: String, icon: String?, color: Int, category: LoginCategory, modifier: Modifier = Modifier, size: Dp = 40.dp) {
+    val seed = if (category.key == Categories.LOGIN.key) serviceName else category.key
+    val (fill, content) = lookColors(color) ?: badgeColors(seed)
+    val picked = ItemLooks.iconVector(icon)
+    Box(modifier = modifier.size(size).background(fill, CircleShape), contentAlignment = Alignment.Center) {
+        if (picked != null) {
+            Icon(picked, contentDescription = null, tint = content, modifier = Modifier.size(size * 0.5f))
+        } else if (category.key == Categories.LOGIN.key) {
+            Text(
+                serviceName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                color = content,
+                style = if (size >= 44.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+        } else {
+            Icon(category.icon.vector(), contentDescription = null, tint = content, modifier = Modifier.size(size * 0.5f))
         }
     }
 }
