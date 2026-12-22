@@ -22,14 +22,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -49,11 +47,8 @@ import androidx.credentials.provider.PendingIntentHandler
 import androidx.fragment.app.FragmentActivity
 import com.zero7goat.taz.core.AppContainer
 import com.zero7goat.taz.core.security.AppLockManager
-import com.zero7goat.taz.core.settings.AppSettings
-import com.zero7goat.taz.core.ui.AppFonts
-import com.zero7goat.taz.core.ui.AppLockGate
+import com.zero7goat.taz.core.ui.LockedAppFrame
 import com.zero7goat.taz.core.ui.TazIcons
-import com.zero7goat.taz.ui.theme.TAZTheme
 import java.security.MessageDigest
 import kotlinx.coroutines.launch
 
@@ -71,18 +66,11 @@ class PasskeyActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         lock = AppContainer.lockManager(applicationContext)
-        val settingsRepository = AppContainer.settings(applicationContext)
         setResult(Activity.RESULT_CANCELED)
         enableEdgeToEdge()
         setContent {
-            val settings by produceState<AppSettings?>(null) { settingsRepository.settings.collect { value = it } }
-            val loaded = settings ?: return@setContent
-            TAZTheme(themeMode = loaded.themeMode, fontFamily = AppFonts.familyFor(loaded.fontKey)) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    AppLockGate(lock = lock, biometricEnabled = loaded.biometricEnabled, onLocked = {}) {
-                        if (intent.action == ACTION_CREATE) CreateContent() else GetContent()
-                    }
-                }
+            LockedAppFrame {
+                if (intent.action == ACTION_CREATE) CreateContent() else GetContent()
             }
         }
     }
@@ -169,9 +157,10 @@ class PasskeyActivity : FragmentActivity() {
             }
         }
         Centered {
-            if (error == null) CircularProgressIndicator() else {
-                Text(error!!, textAlign = TextAlign.Center)
-                TextButton(onClick = { failGet(error!!) }) { Text("Close") }
+            val message = error
+            if (message == null) CircularProgressIndicator() else {
+                Text(message, textAlign = TextAlign.Center)
+                TextButton(onClick = { failGet(message) }) { Text("Close") }
             }
         }
     }

@@ -48,7 +48,9 @@ data class FileEntity(
     val isLocked: Boolean = false,
     /** How the stored copy is kept: 0 = plain (before 2.0), 1 = encrypted (see VaultFileCipher). */
     @ColumnInfo(defaultValue = "0")
-    val encryption: Int = 0
+    val encryption: Int = 0,
+    /** When the document runs out (that day, as UTC midnight in epoch ms), or null. TAZ reminds before it (2.7). */
+    val expiresAt: Long? = null
 )
 
 /** Just enough to pick a free name inside a folder. */

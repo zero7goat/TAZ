@@ -1,5 +1,6 @@
 package com.zero7goat.taz.features.search.data
 
+import com.zero7goat.taz.core.database.FileTextEntity
 import com.zero7goat.taz.core.database.FolderEntity
 import com.zero7goat.taz.core.database.TazDatabase
 import com.zero7goat.taz.core.fields.CustomField
@@ -8,6 +9,7 @@ import com.zero7goat.taz.core.fields.FieldType
 import com.zero7goat.taz.core.security.FieldCipher
 import com.zero7goat.taz.core.tags.Tag
 import com.zero7goat.taz.core.tags.TagTarget
+import com.zero7goat.taz.features.files.data.FileTextCipher
 import com.zero7goat.taz.features.files.domain.fileCategory
 import com.zero7goat.taz.features.files.domain.formatFileSize
 import com.zero7goat.taz.features.files.domain.keywordList
@@ -48,10 +50,10 @@ class SearchIndex(
  * The flow is cold: the index exists only while the search screen collects it, and the screen is
  * removed (and the index with it) as soon as the app locks.
  */
-class SearchIndexSource(private val database: TazDatabase, cipher: FieldCipher) {
+class SearchIndexSource(private val database: TazDatabase, private val fieldCipher: FieldCipher) {
 
-    private val credentials = CredentialRepository(database.credentialDao(), cipher)
-    private val notes = NoteRepository(database.noteDao(), cipher = cipher)
+    private val credentials = CredentialRepository(database.credentialDao(), fieldCipher)
+    private val notes = NoteRepository(database.noteDao(), cipher = fieldCipher)
 
     @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
     fun observe(): Flow<SearchIndex> {
@@ -63,14 +65,35 @@ class SearchIndexSource(private val database: TazDatabase, cipher: FieldCipher) 
             database.tagDao().observeLinks()
         ) { noteRows, loginRows, fileRows, folders, links -> Tables(noteRows, loginRows, fileRows, folders, links) }
 
-        return combine(tables, database.tagDao().observeAll(), database.categoryDao().observeAll()) { t, tags, custom ->
-            Triple(t, tags, custom)
-        }
+        return combine(
+            tables, database.tagDao().observeAll(), database.categoryDao().observeAll(), database.fileTextDao().observeWithText()
+        ) { t, tags, custom, texts -> Sources(t, tags, custom, texts) }
             .debounce(120) // a bulk change (moving 50 items) rebuilds once, not 50 times
-            .mapLatest { (t, tagRows, customCategories) ->
-                build(t, tagRows.map { Tag(it.id, it.name) }, Categories.builtIn + customCategories.map { it.toCategory() })
+            .mapLatest { (t, tagRows, customCategories, fileTexts) ->
+                build(t, readTexts(fileTexts), tagRows.map { Tag(it.id, it.name) }, Categories.builtIn + customCategories.map { it.toCategory() })
             }
             .flowOn(Dispatchers.Default)
+    }
+
+    private data class Sources(
+        val tables: Tables,
+        val tags: List<com.zero7goat.taz.core.tags.TagEntity>,
+        val categories: List<com.zero7goat.taz.features.passwords.data.CategoryEntity>,
+        val fileTexts: List<FileTextEntity>
+    )
+
+    // Decrypted text by file, kept with its read time so typing or editing never decrypts it all again.
+    private val textCache = HashMap<String, Pair<Long, String>>()
+
+    private fun readTexts(rows: List<FileTextEntity>): Map<String, String> {
+        val cipher = FileTextCipher(fieldCipher)
+        textCache.keys.retainAll(rows.mapTo(HashSet()) { it.fileId })
+        rows.forEach { row ->
+            if (textCache[row.fileId]?.first != row.readAt) {
+                cipher.decrypt(row)?.let { textCache[row.fileId] = row.readAt to it }
+            }
+        }
+        return textCache.mapValues { it.value.second }
     }
 
     private class Tables(
@@ -81,7 +104,7 @@ class SearchIndexSource(private val database: TazDatabase, cipher: FieldCipher) 
         val links: List<com.zero7goat.taz.core.tags.ItemTagRow>
     )
 
-    private suspend fun build(t: Tables, tags: List<Tag>, categories: List<LoginCategory>): SearchIndex {
+    private suspend fun build(t: Tables, fileTexts: Map<String, String>, tags: List<Tag>, categories: List<LoginCategory>): SearchIndex {
         val tagsByItem = t.links.groupBy({ it.itemType to it.itemId }, { Tag(it.tagId, it.name) })
         fun tagsOf(target: TagTarget, id: String) = tagsByItem[target.key to id].orEmpty()
 
@@ -93,7 +116,7 @@ class SearchIndexSource(private val database: TazDatabase, cipher: FieldCipher) 
             val itemTags = tagsOf(TagTarget.NOTE, note.id)
             // A note with its own lock is found by its title only.
             val locked = note.isLocked
-            val body = if (locked) "" else IMAGE_REFERENCE.replace(note.body, "[image]")
+            val body = if (locked) "" else readable(note.body)
             docs += SearchDoc(
                 type = ResultType.NOTE,
                 id = note.id,
@@ -108,7 +131,7 @@ class SearchIndexSource(private val database: TazDatabase, cipher: FieldCipher) 
                 folderId = note.folderId,
                 isFavorite = note.isFavorite,
                 updatedAt = note.updatedAt,
-                summary = if (locked) "Locked note" else note.description.ifBlank { body.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty() }.take(120),
+                summary = if (locked) "Locked note" else com.zero7goat.taz.features.notes.domain.NotePreviews.firstLine(note.description, note.body).orEmpty(),
                 hint = note.colorIndex.toString()
             )
         }
@@ -122,11 +145,11 @@ class SearchIndexSource(private val database: TazDatabase, cipher: FieldCipher) 
                 id = row.id,
                 title = row.serviceName,
                 fields = buildList {
-                    if (!secret?.username.isNullOrEmpty()) add(SearchField("Username", secret!!.username))
+                    secret?.username?.takeIf { it.isNotEmpty() }?.let { add(SearchField("Username", it)) }
                     if (row.websiteUrl.isNotBlank()) add(SearchField("Website", row.websiteUrl))
                     add(SearchField("Category", category.name))
                     secret?.fields?.let { addAll(fieldEntries(it)) }
-                    if (!secret?.notes.isNullOrBlank()) add(SearchField("Notes", secret!!.notes))
+                    secret?.notes?.takeIf { it.isNotBlank() }?.let { add(SearchField("Notes", it)) }
                 },
                 tagIds = itemTags.mapTo(HashSet()) { it.id },
                 tagNames = itemTags.map { it.name },
@@ -149,6 +172,8 @@ class SearchIndexSource(private val database: TazDatabase, cipher: FieldCipher) 
                     if (file.description.isNotBlank()) add(SearchField("Description", file.description))
                     val keywords = keywordList(file.keywords)
                     if (keywords.isNotEmpty()) add(SearchField("Keywords", keywords.joinToString(", ")))
+                    // What is written in the file. A file with its own lock is found by its details only.
+                    if (!file.isLocked) fileTexts[file.id]?.let { add(SearchField("In the file", it)) }
                 },
                 tagIds = itemTags.mapTo(HashSet()) { it.id },
                 tagNames = itemTags.map { it.name },
@@ -193,7 +218,13 @@ class SearchIndexSource(private val database: TazDatabase, cipher: FieldCipher) 
         if (value.isEmpty() && field.label.isBlank()) null else SearchField(label, if (value.isEmpty()) label else "$label: $value")
     }
 
-    private companion object {
-        val IMAGE_REFERENCE = Regex("!\\[[^\\]]*]\\([^)]*\\)")
+    internal companion object {
+        private val IMAGE_REFERENCE = Regex("!\\[[^\\]]*]\\([^)]*\\)")
+        private val NOTE_LINK = Regex("""\[([^\]\n]*)]\(note:[^)\s]*\)""")
+        private val TICK_BOX = Regex("""(?m)^(\s*[-*+]\s+)\[[ xX]]\s+""")
+
+        /** A note's text as people read it: no codes of pictures or linked notes, no tick-box signs. */
+        fun readable(body: String): String =
+            TICK_BOX.replace(NOTE_LINK.replace(IMAGE_REFERENCE.replace(body, "[image]"), "$1"), "$1")
     }
 }

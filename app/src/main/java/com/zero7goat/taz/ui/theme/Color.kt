@@ -2,8 +2,7 @@ package com.zero7goat.taz.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// TAZ palette: neutral grayscale only. No accent hues, no gradients.
-// The only non-gray colors are the error tones, kept for destructive actions.
+// TAZ palette: a soft page, plain cards on it, and one accent colour (see Accent.kt).
 
 // --- Neutral ramp (shared by light and dark) ---
 internal val Black = Color(0xFF000000)
@@ -28,6 +27,19 @@ internal val Gray800 = Color(0xFF1C1C1E)
 internal val Gray850 = Color(0xFF181818)
 internal val Gray900 = Color(0xFF121212)
 internal val Gray950 = Color(0xFF0D0D0D)
+
+// --- Page, card and fill tones ---
+// Page: behind everything. Card: what items sit on. Fill: badges, fields and chips on a card.
+internal val PageLight = Color(0xFFF2F3F7)
+internal val FillLight = Color(0xFFECEEF3)
+internal val LineLight = Color(0xFFE1E4EA)
+internal val MutedLight = Color(0xFF5D626C)
+internal val PageDark = Color(0xFF0F1013)
+internal val CardDark = Color(0xFF1A1C20)
+internal val RaisedDark = Color(0xFF23262B)
+internal val FillDark = Color(0xFF2B2E35)
+internal val LineDark = Color(0xFF30343B)
+internal val MutedDark = Color(0xFFA6ABB5)
 
 // --- AMOLED-only surfaces (true black base, very subtle steps above it) ---
 internal val AmoledSurfaceLow = Color(0xFF0A0A0A)

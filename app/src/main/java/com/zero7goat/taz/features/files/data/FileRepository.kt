@@ -25,6 +25,12 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -55,7 +61,8 @@ class FileRepository(
     private val appContext: Context,
     private val now: () -> Long = { System.currentTimeMillis() },
     /** Encrypts new files and opens encrypted ones. Without it, files are stored as they are. */
-    private val cipher: VaultFileCipher? = null
+    private val cipher: VaultFileCipher? = null,
+    private val textDao: com.zero7goat.taz.core.database.FileTextDao? = null
 ) {
 
     // Serializes "move into the vault + insert row", deletion and orphan cleanup, so cleanup can
@@ -134,6 +141,7 @@ class FileRepository(
                         updatedAt = timestamp
                     )
                     dao.insert(entity)
+                    FileTextIndexer.schedule(appContext)
                     ImportResult.Imported(entity)
                 } catch (e: Exception) {
                     // The file was moved in but could not be recorded: do not leave it behind.
@@ -185,6 +193,36 @@ class FileRepository(
                 store.delete(file.storedPath) // an undeletable leftover is cleaned up later
             }
         }
+    }
+
+    suspend fun setExpiresAt(id: String, expiresAt: Long?) = dao.setExpiresAt(id, expiresAt)
+
+    /** The decrypted text of a file (see FileTextIndexer), or null when there is none. */
+    fun observeText(fileId: String): Flow<String?> {
+        val rows = textDao?.observe(fileId) ?: return kotlinx.coroutines.flow.flowOf(null)
+        return rows.map { row -> row?.let { FileTextCipher().decrypt(it) } }.flowOn(Dispatchers.IO)
+    }
+
+    /**
+     * Ids of files whose contents hold what is typed. Locked files are left out: their words must not
+     * be guessable before the passcode. Text is only decrypted while something is being searched.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun observeFoundInside(search: Flow<String>): Flow<Set<String>> {
+        val texts = textDao ?: return kotlinx.coroutines.flow.flowOf(emptySet())
+        return search.map { it.trim() }.distinctUntilChanged().transformLatest { needle ->
+            emit(emptySet())
+            if (needle.length < 2) return@transformLatest
+            kotlinx.coroutines.delay(200) // until typing pauses
+            emitAll(
+                combine(texts.observeWithText(), dao.observeAll()) { rows, files ->
+                    val locked = files.filter { it.isLocked }.mapTo(HashSet()) { it.id }
+                    val cipher = FileTextCipher()
+                    rows.filter { it.fileId !in locked && cipher.decrypt(it)?.contains(needle, ignoreCase = true) == true }
+                        .mapTo(HashSet()) { it.fileId }
+                }
+            )
+        }.flowOn(Dispatchers.IO)
     }
 
     suspend fun setFavorite(id: String, isFavorite: Boolean) = dao.setFavorite(id, isFavorite)

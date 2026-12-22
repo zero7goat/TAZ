@@ -231,7 +231,8 @@ class BackupService(
                     id = it.id, folderId = folderIn(it.folderId, "FILES"), originalName = it.originalName,
                     displayName = it.displayName, mimeType = it.mimeType, sizeBytes = it.sizeBytes,
                     keywords = it.keywords, description = it.description, isFavorite = it.isFavorite,
-                    createdAt = it.createdAt, updatedAt = it.updatedAt, isLocked = it.isLocked
+                    createdAt = it.createdAt, updatedAt = it.updatedAt, isLocked = it.isLocked,
+                    expiresAt = it.expiresAt
                 )
             },
             settings = prefs,
@@ -290,26 +291,7 @@ class BackupService(
         val staging = committer.newStagingDir()
         var committed = false
         try {
-            val scope = currentCoroutineContext()
-            val input = try {
-                context.contentResolver.openInputStream(uri)
-            } catch (e: Exception) {
-                null
-            } ?: throw BackupException(BackupError.CANNOT_READ)
-
-            val staged = BufferedInputStream(input, 64 * 1024).use { buffered ->
-                val header = BackupHeader.read(buffered)
-                val key = BackupKeys.derive(passphrase, header)
-                BackupArchiveReader(checkCancelled = { scope.ensureActive() }).read(
-                    input = DecryptingInputStream(buffered, key, header),
-                    stagingDir = staging,
-                    ensureSpace = { needed ->
-                        if (filesDir.usableSpace < needed + SPACE_RESERVE_BYTES) {
-                            throw BackupException(BackupError.NOT_ENOUGH_STORAGE)
-                        }
-                    }
-                )
-            }
+            val staged = readInto(staging, uri, passphrase)
 
             onPhase(BackupPhase.APPLYING)
             val contents = staged.contents
@@ -381,6 +363,66 @@ class BackupService(
             throw BackupException(BackupError.FAILED)
         } finally {
             if (!committed) committer.discardStaging()
+        }
+    }
+
+    /** Decrypts and checks the whole backup at [uri], unpacking it into [staging]. Throws [BackupException]. */
+    private suspend fun readInto(staging: java.io.File, uri: Uri, passphrase: CharArray): StagedBackup {
+        val scope = currentCoroutineContext()
+        val input = try {
+            context.contentResolver.openInputStream(uri)
+        } catch (e: Exception) {
+            null
+        } ?: throw BackupException(BackupError.CANNOT_READ)
+        return BufferedInputStream(input, 64 * 1024).use { buffered ->
+            val header = BackupHeader.read(buffered)
+            val key = BackupKeys.derive(passphrase, header)
+            BackupArchiveReader(checkCancelled = { scope.ensureActive() }).read(
+                input = DecryptingInputStream(buffered, key, header),
+                stagingDir = staging,
+                ensureSpace = { needed ->
+                    if (filesDir.usableSpace < needed + SPACE_RESERVE_BYTES) {
+                        throw BackupException(BackupError.NOT_ENOUGH_STORAGE)
+                    }
+                }
+            )
+        }
+    }
+
+    /**
+     * Reads the backup at [uri] completely, exactly as a restore would, then throws the unpacked
+     * copy away. Nothing in TAZ changes. Throws [BackupException] if it would not restore.
+     */
+    suspend fun test(uri: Uri, passphrase: CharArray): RestoreSummary = withContext(Dispatchers.IO) {
+        RestoreCommitter.exclusive {
+            try {
+                recoverLocked()
+            } catch (e: Exception) {
+                throw BackupException(BackupError.FAILED)
+            }
+            val staging = committer.newStagingDir()
+            try {
+                val staged = readInto(staging, uri, passphrase)
+                RestoreSummary(
+                    notes = staged.contents.notes.size,
+                    logins = staged.contents.credentials.size,
+                    files = staged.contents.files.size,
+                    folders = staged.contents.folders.size,
+                    noteImages = staged.noteImageCount.coerceAtLeast(0),
+                    missingFiles = staged.missingFiles.size,
+                    skippedLogins = staged.skippedLogins
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: BackupException) {
+                throw e
+            } catch (e: SecurityException) {
+                throw BackupException(BackupError.CANNOT_READ)
+            } catch (e: Exception) {
+                throw BackupException(BackupError.FAILED)
+            } finally {
+                committer.discardStaging()
+            }
         }
     }
 
@@ -465,5 +507,5 @@ private fun FileRecord.toEntity(vault: VaultFileStore) = FileEntity(
     mimeType = mimeType, sizeBytes = sizeBytes, storedPath = vault.relativePathFor(id), keywords = keywords,
     description = description, isFavorite = isFavorite, createdAt = createdAt, updatedAt = updatedAt,
     // Restored copies are plain until VaultFileMigrator encrypts them in the background.
-    isLocked = isLocked
+    isLocked = isLocked, expiresAt = expiresAt
 )

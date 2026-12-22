@@ -50,7 +50,7 @@ class BackupArchiveTest {
             CredentialRecord("c1", "f-logins", "Bank", "https://bank.example", "alice", "hunter2-marker", "PIN 1234", true, 5L, 6L, icon = "bank", color = 5)
         ),
         files = listOf(
-            FileRecord("file-1", "f-files", "scan.pdf", "scan.pdf", "application/pdf", 3, "tax, 2026", "Receipt", false, 7L, 8L),
+            FileRecord("file-1", "f-files", "scan.pdf", "scan.pdf", "application/pdf", 3, "tax, 2026", "Receipt", false, 7L, 8L, expiresAt = 1_900_000_000_000L),
             FileRecord("file-2", null, "gone.txt", "gone.txt", "text/plain", 5, "", "", true, 9L, 9L)
         ),
         settings = mapOf("themeMode" to "DARK", "hideInRecents" to "true"),

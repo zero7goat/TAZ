@@ -2,4 +2,6 @@
     <string name="app_name">TAZ</string>
     <string name="shortcut_new_note_short">New note</string>
     <string name="shortcut_new_note_long">Write a new note</string>
+    <string name="shortcut_search_short">Search</string>
+    <string name="shortcut_search_long">Search TAZ</string>
 </resources>

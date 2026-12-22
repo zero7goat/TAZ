@@ -24,7 +24,12 @@ object AppIcon {
         // Enable the new one first, so there is never a moment without any launcher entry.
         set(pm, context, aliasOf(chosen), true)
         AppDisguise.entries.filter { it != chosen }.forEach { set(pm, context, aliasOf(it), false) }
+        syncShareTarget(context, chosen)
     }
+
+    /** "TAZ" in other apps' share sheets would give the disguise away, so it is only there without one. */
+    fun syncShareTarget(context: Context, disguise: AppDisguise) =
+        set(context.packageManager, context, "com.zero7goat.taz.core.SaveToTazActivity", disguise == AppDisguise.NONE)
 
     private fun set(pm: PackageManager, context: Context, alias: String, enabled: Boolean) {
         pm.setComponentEnabledSetting(

@@ -1,5 +1,6 @@
 package com.zero7goat.taz.core.totp
 
+import com.zero7goat.taz.core.ui.countsAsUse
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -106,7 +107,7 @@ object QrDecoder {
 @Composable
 fun QrScannerDialog(onResult: (String) -> Unit, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(Modifier.fillMaxSize().countsAsUse().background(Color.Black)) {
             CameraPreview(onResult = onResult)
             // A frame to aim with.
             Box(

@@ -117,7 +117,7 @@ private fun ViewerBar(
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = onBack) { Icon(TazIcons.ChevronLeft, contentDescription = "Back") }
+        IconButton(onClick = onBack) { Icon(TazIcons.ArrowBack, contentDescription = "Back") }
         Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {

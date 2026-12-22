@@ -10,3 +10,13 @@
 #-keepclassmembers class fqcn.of.javascript.interface.for.webview {
 #   public *;
 #}
+
+# Tesseract (reading text in photos): its native code looks these classes and fields up by name.
+-keep class com.googlecode.tesseract.android.** { *; }
+-keep class com.googlecode.leptonica.android.** { *; }
+
+# PDFBox creates its password handlers by reflection.
+-keep class * extends com.tom_roush.pdfbox.pdmodel.encryption.SecurityHandler { <init>(...); }
+-keep class * extends com.tom_roush.pdfbox.pdmodel.encryption.ProtectionPolicy { <init>(...); }
+# An optional decoder for JPEG 2000 pictures that TAZ does not include.
+-dontwarn com.gemalto.jp2.**

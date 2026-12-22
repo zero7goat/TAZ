@@ -129,7 +129,7 @@ fun TagsSection(
                 text = "Tags",
                 modifier = Modifier.weight(1f),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelMedium
+                style = MaterialTheme.typography.labelLarge
             )
             if (editable) {
                 TextButton(onClick = onEdit) { Text(if (tags.isEmpty()) "Add" else "Edit") }

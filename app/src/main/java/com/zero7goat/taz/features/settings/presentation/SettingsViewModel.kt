@@ -38,7 +38,8 @@ class SettingsViewModel(
     val lock: AppLockManager,
     private val backups: BackupService,
     private val exports: SpreadsheetExportService,
-    private val transfers: LoginTransferService
+    private val transfers: LoginTransferService,
+    private val features: com.zero7goat.taz.core.settings.FeaturePrefs
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> =
@@ -138,6 +139,7 @@ class SettingsViewModel(
                 val summary = backups.createBackup(uri, secret, allowUnreadable) { phase ->
                     if (phase == BackupPhase.ENCRYPTING) _transfer.value = TransferState.Working("Encrypting and writing backup...")
                 }
+                features.setLastManualBackupAt(System.currentTimeMillis())
                 TransferState.Finished("Backup created", backupMessage(summary))
             } finally {
                 secret.fill('\u0000')
@@ -155,6 +157,28 @@ class SettingsViewModel(
                     if (phase == BackupPhase.APPLYING) _transfer.value = TransferState.Working("Restoring data...")
                 }
                 TransferState.Finished("Restore complete", restoreMessage(summary))
+            } finally {
+                secret.fill('\u0000')
+            }
+        }
+    }
+
+    /** Reads the picked backup from start to end without restoring it. */
+    fun startBackupTest() {
+        val uri = pendingRestore ?: return
+        pendingRestore = null
+        val secret = takePassphrase()
+        run(working = "Reading the whole backup...") {
+            try {
+                val found = backups.test(uri, secret)
+                TransferState.Finished(
+                    if (found.missingFiles + found.skippedLogins == 0) "This backup works" else "This backup works, with gaps",
+                    buildString {
+                        append("It opens with this passphrase and holds ${found.notes} notes, ${found.logins} logins and ${found.files} files.")
+                        if (found.missingFiles > 0) append(" ${found.missingFiles} files were already missing when it was made.")
+                        if (found.skippedLogins > 0) append(" ${found.skippedLogins} logins couldn't be read when it was made and aren't in it.")
+                    }
+                )
             } finally {
                 secret.fill('\u0000')
             }
@@ -291,7 +315,8 @@ class SettingsViewModel(
                         AppContainer.lockManager(appContext),
                         BackupService.create(appContext),
                         SpreadsheetExportService(appContext, TazDatabase.getInstance(appContext)),
-                        LoginTransferService.create(appContext)
+                        LoginTransferService.create(appContext),
+                        com.zero7goat.taz.core.settings.FeaturePrefs(appContext)
                     ) as T
             }
         }

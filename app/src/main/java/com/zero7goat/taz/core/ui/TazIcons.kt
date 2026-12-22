@@ -60,6 +60,101 @@ object TazIcons {
         }
     }
 
+    val Heading: ImageVector by lazy {
+        tazIcon("Heading") {
+            outline(2f) {
+                moveTo(6.5f, 5f); verticalLineTo(19f)
+                moveTo(17.5f, 5f); verticalLineTo(19f)
+                moveTo(6.5f, 12f); horizontalLineTo(17.5f)
+            }
+        }
+    }
+
+    val Table: ImageVector by lazy {
+        tazIcon("Table") {
+            outline(1.8f) {
+                moveTo(4f, 5.5f); horizontalLineTo(20f); verticalLineTo(18.5f); horizontalLineTo(4f); close()
+                moveTo(4f, 10f); horizontalLineTo(20f)
+                moveTo(4f, 14.3f); horizontalLineTo(20f)
+                moveTo(12f, 5.5f); verticalLineTo(18.5f)
+            }
+        }
+    }
+
+    val LineTool: ImageVector by lazy {
+        tazIcon("LineTool") {
+            outline(1.8f) {
+                moveTo(6.8f, 17.2f); lineTo(17.2f, 6.8f)
+                circle(5.5f, 18.5f, 1.6f)
+                circle(18.5f, 5.5f, 1.6f)
+            }
+        }
+    }
+
+    val ArrowTool: ImageVector by lazy {
+        tazIcon("ArrowTool") {
+            outline(1.8f) {
+                moveTo(5f, 19f); lineTo(18.5f, 5.5f)
+                moveTo(10.5f, 5.5f); horizontalLineTo(18.5f); verticalLineTo(13.5f)
+            }
+        }
+    }
+
+    val TextTool: ImageVector by lazy {
+        tazIcon("TextTool") {
+            outline(1.8f) {
+                moveTo(5.5f, 7.5f); verticalLineTo(5f); horizontalLineTo(18.5f); verticalLineTo(7.5f)
+                moveTo(12f, 5f); verticalLineTo(19f)
+                moveTo(9.5f, 19f); horizontalLineTo(14.5f)
+            }
+        }
+    }
+
+    val MoveTool: ImageVector by lazy {
+        tazIcon("MoveTool") {
+            outline(1.8f) {
+                moveTo(12f, 3.5f); verticalLineTo(20.5f)
+                moveTo(3.5f, 12f); horizontalLineTo(20.5f)
+                moveTo(9.7f, 5.8f); lineTo(12f, 3.5f); lineTo(14.3f, 5.8f)
+                moveTo(9.7f, 18.2f); lineTo(12f, 20.5f); lineTo(14.3f, 18.2f)
+                moveTo(5.8f, 9.7f); lineTo(3.5f, 12f); lineTo(5.8f, 14.3f)
+                moveTo(18.2f, 9.7f); lineTo(20.5f, 12f); lineTo(18.2f, 14.3f)
+            }
+        }
+    }
+
+    val Crop: ImageVector by lazy {
+        tazIcon("Crop") {
+            outline(1.8f) {
+                moveTo(7f, 3.5f); verticalLineTo(17f); horizontalLineTo(20.5f)
+                moveTo(3.5f, 7f); horizontalLineTo(17f); verticalLineTo(20.5f)
+            }
+        }
+    }
+
+    val Mic: ImageVector by lazy {
+        tazIcon("Mic") {
+            outline(1.8f) {
+                moveTo(9f, 6.5f)
+                arcTo(3f, 3f, 0f, false, true, 15f, 6.5f)
+                verticalLineTo(11f)
+                arcTo(3f, 3f, 0f, false, true, 9f, 11f)
+                close()
+                moveTo(6f, 11f)
+                arcTo(6f, 6f, 0f, false, false, 18f, 11f)
+                moveTo(12f, 17f); verticalLineTo(20.5f)
+            }
+        }
+    }
+
+    val Play: ImageVector by lazy {
+        tazIcon("Play") { solid(1.8f) { moveTo(8f, 5.5f); lineTo(18f, 12f); lineTo(8f, 18.5f); close() } }
+    }
+
+    val Pause: ImageVector by lazy {
+        tazIcon("Pause") { outline(3f) { moveTo(8.5f, 6f); verticalLineTo(18f); moveTo(15.5f, 6f); verticalLineTo(18f) } }
+    }
+
     val Plus: ImageVector by lazy {
         tazIcon("Plus") {
             outline(1.8f) {

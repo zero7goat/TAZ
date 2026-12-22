@@ -98,3 +98,37 @@ internal fun TextFieldState.insertLink() {
         }
     }
 }
+
+private val HeadingPrefix = Regex("^#{1,3} +")
+
+/** Turns the line at the cursor into a heading, then a smaller one, then back into plain text. */
+internal fun TextFieldState.cycleHeading() {
+    edit {
+        val text = asCharSequence().toString()
+        val at = selection.min
+        val start = if (at == 0) 0 else text.lastIndexOf('\n', at - 1) + 1
+        val end = text.indexOf('\n', at).let { if (it < 0) text.length else it }
+        val old = HeadingPrefix.find(text.substring(start, end))?.value.orEmpty()
+        val new = when (old.trim()) {
+            "" -> "# "
+            "#" -> "## "
+            else -> ""
+        }
+        replace(start, start + old.length, new)
+        selection = TextRange((selection.max).coerceIn(start + new.length, end - old.length + new.length))
+    }
+}
+
+/** Puts the selection (or an empty line) between code marks, with the cursor inside. */
+internal fun TextFieldState.insertCodeBlock() {
+    edit {
+        val text = asCharSequence()
+        val start = selection.min
+        val end = selection.max
+        val inside = text.subSequence(start, end).toString()
+        val before = (if (start > 0 && text[start - 1] != '\n') "\n" else "") + "```\n"
+        val after = "\n```" + if (end < text.length && text[end] == '\n') "" else "\n"
+        replace(start, end, before + inside + after)
+        selection = TextRange(start + before.length + inside.length)
+    }
+}

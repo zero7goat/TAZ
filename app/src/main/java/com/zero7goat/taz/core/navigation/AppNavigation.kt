@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -44,7 +43,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -110,6 +108,7 @@ private sealed interface Screen {
     data object Categories : Screen
     data object Search : Screen
     data object Codes : Screen
+    data object Journal : Screen
 }
 
 private val ContentMaxWidth = 720.dp
@@ -159,6 +158,7 @@ fun AppNavigation(modifier: Modifier = Modifier) {
     // Vault-wide search. Items opened from it come back to it when closed.
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var showCodes by rememberSaveable { mutableStateOf(false) }
+    var showJournal by rememberSaveable { mutableStateOf(false) }
     val shellStateHolder = rememberSaveableStateHolder()
 
     // First start: a short welcome. After updating to 2.0: what is new, once.
@@ -206,7 +206,7 @@ fun AppNavigation(modifier: Modifier = Modifier) {
 
     // The home-screen "New note" shortcut. This composable only exists once TAZ is unlocked, so the
     // new note opens after the passcode (or biometric) check, never before it.
-    val shortcutRequestedAt by AppShortcuts.newNoteRequestedAt.collectAsState()
+    val shortcutRequestedAt by AppShortcuts.newNoteRequestedAt.collectAsStateWithLifecycle()
     LaunchedEffect(shortcutRequestedAt) {
         if (shortcutRequestedAt != 0L) {
             if (AppShortcuts.isFresh(shortcutRequestedAt, System.currentTimeMillis())) {
@@ -223,7 +223,7 @@ fun AppNavigation(modifier: Modifier = Modifier) {
     }
 
     // The widget's "2FA codes" button, likewise only after unlocking.
-    val codesRequestedAt by AppShortcuts.codesRequestedAt.collectAsState()
+    val codesRequestedAt by AppShortcuts.codesRequestedAt.collectAsStateWithLifecycle()
     LaunchedEffect(codesRequestedAt) {
         if (codesRequestedAt != 0L) {
             if (AppShortcuts.isFresh(codesRequestedAt, System.currentTimeMillis())) {
@@ -234,6 +234,31 @@ fun AppNavigation(modifier: Modifier = Modifier) {
             }
             AppShortcuts.clearCodes()
         }
+    }
+
+    // "Search" on the home-screen icon, and a note tapped in a widget.
+    val searchRequestedAt by AppShortcuts.searchRequestedAt.collectAsStateWithLifecycle()
+    LaunchedEffect(searchRequestedAt) {
+        if (searchRequestedAt != 0L) {
+            if (AppShortcuts.isFresh(searchRequestedAt, System.currentTimeMillis())) {
+                editingNoteId = null
+                editingCredentialId = null
+                viewingFileId = null
+                attachmentFileId = null
+                showSearch = true
+            }
+            AppShortcuts.clearSearch()
+        }
+    }
+    val requestedNote by AppShortcuts.openNote.collectAsStateWithLifecycle()
+    LaunchedEffect(requestedNote) {
+        val request = requestedNote ?: return@LaunchedEffect
+        if (AppShortcuts.isFresh(request.at, System.currentTimeMillis()) && com.zero7goat.taz.core.NoteWidget.showable(firstRunContext, request.id) != null) {
+            attachmentFileId = null
+            noteTrail = emptyList()
+            editingNoteId = request.id
+        }
+        AppShortcuts.clearOpenNote()
     }
 
     // The same (activity-wide) instances the list screens use, so search can open a folder in them.
@@ -267,6 +292,7 @@ fun AppNavigation(modifier: Modifier = Modifier) {
         showTags -> Screen.Tags
         showCategories -> Screen.Categories
         showCodes -> Screen.Codes
+        showJournal -> Screen.Journal
         else -> Screen.Shell
     }
 
@@ -299,6 +325,7 @@ fun AppNavigation(modifier: Modifier = Modifier) {
             onOpenTags = { showTags = true },
             onOpenCategories = { showCategories = true },
             onOpenCodes = { showCodes = true },
+            onOpenJournal = { showJournal = true },
             showMessage = showMessage
         )
     }
@@ -426,6 +453,14 @@ fun AppNavigation(modifier: Modifier = Modifier) {
                 CategoriesScreen(onClose = { showCategories = false }, modifier = Modifier.fillMaxSize())
             }
             Screen.Shell -> shellContent()
+            Screen.Journal -> ContentFrame {
+                com.zero7goat.taz.features.notes.presentation.JournalScreen(
+                    viewModel = notesViewModel,
+                    onOpenNote = { noteTrail = emptyList(); editingNoteId = it },
+                    onClose = { showJournal = false },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             Screen.Codes -> ContentFrame {
                 CodesScreen(
                     onClose = { showCodes = false },
@@ -454,11 +489,13 @@ private fun ShellContent(
     onOpenTags: () -> Unit,
     onOpenCategories: () -> Unit,
     onOpenCodes: () -> Unit,
+    onOpenJournal: () -> Unit,
     showMessage: (String) -> Unit
 ) {
-    val tabStateHolder = rememberSaveableStateHolder()
     // Keeps list scroll position and search text while an editor is open.
     shellStateHolder.SaveableStateProvider("shell") {
+        // Made in here, so each tab's place is kept together with the shell while a page is open on top.
+        val tabStateHolder = rememberSaveableStateHolder()
         CompositionLocalProvider(LocalOpenSearch provides onOpenSearch, LocalSnackbar provides snackbarHostState) {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
@@ -482,7 +519,8 @@ private fun ShellContent(
                             when (route) {
                                 Route.Notes -> NotesScreen(
                                     onOpenNote = onOpenNote,
-                                    modifier = screenModifier
+                                    modifier = screenModifier,
+                                    onOpenJournal = onOpenJournal
                                 )
                                 Route.Passwords -> PasswordsScreen(
                                     onOpenCredential = onOpenCredential,
@@ -518,7 +556,7 @@ private fun ShellContent(
 private val Screen.depth: Int
     get() = when (this) {
         Screen.Shell -> 0
-        Screen.Search, Screen.Trash, Screen.Storage, Screen.PasswordHealth, Screen.Tags, Screen.Categories, Screen.Codes -> 1
+        Screen.Search, Screen.Trash, Screen.Storage, Screen.PasswordHealth, Screen.Tags, Screen.Categories, Screen.Codes, Screen.Journal -> 1
         is Screen.NoteEditor, is Screen.PasswordEditor, is Screen.FileViewer -> 2
     }
 
@@ -545,8 +583,6 @@ private fun ContentFrame(content: @Composable () -> Unit) {
 
 @Composable
 private fun TazBottomBar(current: Route, onSelect: (Route) -> Unit) {
-    Column {
-        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
         NavigationBar(
             containerColor = MaterialTheme.colorScheme.surface,
             tonalElevation = 0.dp
@@ -557,9 +593,13 @@ private fun TazBottomBar(current: Route, onSelect: (Route) -> Unit) {
                     onClick = { onSelect(destination.route) },
                     icon = { Icon(imageVector = destination.icon, contentDescription = null) },
                     label = { Text(destination.label) },
+                    colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                    ),
                     alwaysShowLabel = true
                 )
             }
         }
-    }
 }

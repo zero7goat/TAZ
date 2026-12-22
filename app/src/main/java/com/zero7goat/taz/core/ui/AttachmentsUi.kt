@@ -29,7 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,8 +75,8 @@ fun AttachmentsSection(
     val context = LocalContext.current
     val database = remember(context) { TazDatabase.getInstance(context.applicationContext) }
     val dao = remember(database) { database.attachmentDao() }
-    val attached by remember(owner, itemId) { dao.observeFiles(owner.key, itemId) }.collectAsState(emptyList())
-    val folders by remember(database) { database.folderDao().observeByModule(FolderModule.FILES.name) }.collectAsState(emptyList())
+    val attached by remember(owner, itemId) { dao.observeFiles(owner.key, itemId) }.collectAsStateWithLifecycle(emptyList())
+    val folders by remember(database) { database.folderDao().observeByModule(FolderModule.FILES.name) }.collectAsStateWithLifecycle(emptyList())
     val access = rememberFolderAccess()
     val lock = remember(context) { AppContainer.lockManager(context) }
     val scope = rememberCoroutineScope()
@@ -132,6 +132,7 @@ fun AttachmentsSection(
 
     if (picking) {
         AttachPicker(
+            canRecord = owner == AttachmentOwner.NOTE,
             alreadyAttached = attached.mapTo(HashSet()) { it.id },
             onPick = { fileId ->
                 picking = false
@@ -149,7 +150,7 @@ private fun AttachmentRow(file: FileEntity, hidden: Boolean, onOpen: () -> Unit,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(scheme.surfaceContainerLow)
+            .background(scheme.surfaceVariant)
             .clickable(onClickLabel = "Open", onClick = onOpen)
             .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -194,31 +195,46 @@ private fun AttachmentRow(file: FileEntity, hidden: Boolean, onOpen: () -> Unit,
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AttachPicker(alreadyAttached: Set<String>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+private fun AttachPicker(canRecord: Boolean, alreadyAttached: Set<String>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val database = remember(context) { TazDatabase.getInstance(context.applicationContext) }
-    val allFiles by remember(database) { database.fileDao().observeAll() }.collectAsState(emptyList())
-    val folders by remember(database) { database.folderDao().observeByModule(FolderModule.FILES.name) }.collectAsState(emptyList())
+    val allFiles by remember(database) { database.fileDao().observeAll() }.collectAsStateWithLifecycle(emptyList())
+    val folders by remember(database) { database.folderDao().observeByModule(FolderModule.FILES.name) }.collectAsStateWithLifecycle(emptyList())
     val access = rememberFolderAccess()
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbar.current
     val query = rememberTextFieldState()
     var importing by remember { mutableStateOf(false) }
 
-    val importFromPhone = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    fun import(uri: Uri, cleanup: () -> Unit = {}) {
         importing = true
         scope.launch {
             val app = context.applicationContext
             val repository = FileRepository(database.fileDao(), VaultFileStore(VaultPaths.root(app)), app, cipher = FileAccess.cipher())
-            when (val result = repository.importUri(uri, folderId = null)) {
+            try {
+                when (val result = repository.importUri(uri, folderId = null)) {
                 is ImportResult.Imported -> onPick(result.file.id)
                 is ImportResult.Failed -> {
                     importing = false
                     snackbar?.showSnackbar("Couldn't add that file. Try another one.")
                 }
+                }
+            } finally {
+                cleanup() // also when the sheet is closed half-way
             }
         }
+    }
+    val importFromPhone = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let { import(it) } }
+    var recording by remember { mutableStateOf(false) }
+    val askToRecord = com.zero7goat.taz.features.files.presentation.rememberCapturePermissions(
+        onDenied = { message -> scope.launch { snackbar?.showSnackbar(message) } },
+        onReady = { recording = true }
+    )
+    if (recording) {
+        com.zero7goat.taz.features.files.presentation.VoiceRecorderDialog(
+            onCaptured = { file -> recording = false; import(Uri.fromFile(file)) { file.delete() } },
+            onDismiss = { recording = false }
+        )
     }
 
     val needle = query.text.toString().trim()
@@ -244,6 +260,13 @@ private fun AttachPicker(alreadyAttached: Set<String>, onPick: (String) -> Unit,
                 Icon(TazIcons.Import, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.size(8.dp))
                 Text(if (importing) "Adding…" else "Add from this phone")
+            }
+            if (canRecord) {
+                TextButton(onClick = { askToRecord(com.zero7goat.taz.features.files.presentation.AddKind.VOICE) }, enabled = !importing) {
+                    Icon(TazIcons.Mic, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("Record a voice note")
+                }
             }
             OutlinedTextField(
                 state = query,

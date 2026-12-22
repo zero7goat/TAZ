@@ -80,7 +80,8 @@ data class FileSelection(
 )
 
 /**
- * Search matches the file name, keywords, description, or the name of the folder the file is in.
+ * Search matches the file name, keywords, description, the words read from inside it, or
+ * the name of the folder the file is in.
  * Folders whose own name matches are listed too.
  */
 fun selectFiles(
@@ -88,7 +89,9 @@ fun selectFiles(
     allFolders: List<FolderEntity>,
     query: FilesQuery,
     now: Long,
-    zone: ZoneId = ZoneId.systemDefault()
+    zone: ZoneId = ZoneId.systemDefault(),
+    /** Files whose contents hold the searched words (see FileTextIndexer). */
+    foundInside: Set<String> = emptySet()
 ): FileSelection {
     val folderById = allFolders.associateBy { it.id }
     val current = query.folderId?.let { folderById[it] }
@@ -123,7 +126,7 @@ fun selectFiles(
                 (query.typeFilter == null || fileCategory(file.mimeType, file.displayName) == query.typeFilter) &&
                 query.sizeFilter.matches(file.sizeBytes) &&
                 query.dateFilter.matches(file.createdAt, now, zone) &&
-                (needle.isEmpty() || matchesSearch(file, file.folderId?.let { folderById[it]?.name }, needle))
+                (needle.isEmpty() || file.id in foundInside || matchesSearch(file, file.folderId?.let { folderById[it]?.name }, needle))
         }
         .sortedWith(comparatorFor(query.sort))
 

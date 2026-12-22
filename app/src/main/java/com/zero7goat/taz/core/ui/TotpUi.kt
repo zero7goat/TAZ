@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -197,7 +196,7 @@ fun TotpFieldInput(
                     IconButton(onClick = { menuOpen = true }) {
                         Icon(TazIcons.QrScan, contentDescription = "Scan a QR code", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    TazMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
                             text = { Text("Scan with camera") },
                             leadingIcon = { Icon(TazIcons.Camera, contentDescription = null) },
@@ -233,7 +232,7 @@ fun TotpFieldInput(
         }
         val spec = remember(field.value) { Totp.parse(field.value) }
         when {
-            problem != null -> HelpText(problem!!, error = true)
+            problem != null -> HelpText(problem.orEmpty(), error = true)
             spec != null -> {
                 val now = rememberTickingTime()
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {

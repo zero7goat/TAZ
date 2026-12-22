@@ -44,25 +44,27 @@ sealed interface TransferState {
 /** Minimum length of a backup passphrase. */
 const val MIN_PASSPHRASE_LENGTH = 10
 
+private fun count(n: Int, one: String, many: String = "${one}s"): String = if (n == 1) "1 $one" else "$n $many"
+
 internal fun backupMessage(summary: BackupSummary): String = buildString {
-    append("Saved ${summary.notes} notes, ${summary.logins} logins, ${summary.files} files and ")
-    append("${summary.folders} folders, encrypted with your passphrase.")
+    append("Saved ${count(summary.notes, "note")}, ${count(summary.logins, "login")}, ${count(summary.files, "file")} and ")
+    append("${count(summary.folders, "folder")}, encrypted with your passphrase.")
     if (summary.missingFiles > 0 || summary.missingNoteImages > 0) {
-        append(" ${summary.missingFiles + summary.missingNoteImages} stored files or images were missing on this device and are not included.")
+        append(" ${count(summary.missingFiles + summary.missingNoteImages, "stored file or image", "stored files or images")} missing on this device and not included.")
     }
     if (summary.skippedLogins > 0) {
-        append(" ${summary.skippedLogins} logins could not be decrypted on this device and are not included.")
+        append(" ${count(summary.skippedLogins, "login")} could not be decrypted on this device, so not included.")
     }
     append(" Keep the passphrase safe: without it the backup cannot be opened.")
 }
 
 internal fun restoreMessage(summary: RestoreSummary): String = buildString {
-    append("Restored ${summary.notes} notes, ${summary.logins} logins, ${summary.files} files and ${summary.folders} folders.")
+    append("Restored ${count(summary.notes, "note")}, ${count(summary.logins, "login")}, ${count(summary.files, "file")} and ${count(summary.folders, "folder")}.")
     if (summary.missingFiles > 0) {
-        append(" ${summary.missingFiles} files were already missing when the backup was made; their details are kept.")
+        append(" ${count(summary.missingFiles, "file")} already missing when the backup was made; the details are kept.")
     }
     if (summary.skippedLogins > 0) {
-        append(" ${summary.skippedLogins} logins were unreadable on the original device and were not in the backup.")
+        append(" ${count(summary.skippedLogins, "login")} unreadable on the original device, so not in the backup.")
     }
 }
 

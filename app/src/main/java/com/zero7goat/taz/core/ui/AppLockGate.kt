@@ -56,7 +56,7 @@ fun AppLockGate(
             when (current) {
                 LockState.Loading -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
                 LockState.Locked -> LockScreen(lock = lock, biometricEnabled = biometricEnabled)
-                LockState.Unlocked -> stateHolder.SaveableStateProvider("app") { content() }
+                LockState.Unlocked -> stateHolder.SaveableStateProvider("app") { TypingCountsAsUse(lock, content) }
             }
         }
         if (state == LockState.Unlocked) {

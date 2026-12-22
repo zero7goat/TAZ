@@ -30,6 +30,7 @@
         android:theme="@style/Theme.TAZ">
         <activity
             android:name=".TazActivity"
+            android:launchMode="singleTop"
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@style/Theme.TAZ"
@@ -123,6 +124,62 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_taz_info" />
         </receiver>
+
+        <!-- Home-screen widget with one note the user picked, and the screen that picks it. -->
+        <receiver
+            android:name=".core.NoteWidget"
+            android:exported="false"
+            android:label="@string/widget_note_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_note_info" />
+        </receiver>
+        <service
+            android:name=".core.NoteWidgetRowsService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+        <activity
+            android:name=".core.NoteWidgetSetupActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.TAZ" />
+
+        <!-- "Save to TAZ" in the share sheet of other apps. Off while TAZ is disguised (see AppIcon). -->
+        <activity
+            android:name=".core.SaveToTazActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:taskAffinity=""
+            android:theme="@style/Theme.TAZ"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
+        <!-- "New note" tile in the quick-settings panel. -->
+        <service
+            android:name=".core.NewNoteTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_note"
+            android:label="New note"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <!-- Passkeys (Android 14+): TAZ as a credential provider, and the screen it opens. -->
         <service

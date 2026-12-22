@@ -2,6 +2,16 @@
 
 package com.zero7goat.taz.core.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -42,10 +52,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -102,7 +111,6 @@ object PageSpacing {
     val edge = 16.dp
     val gap = 10.dp
     val cardRadius = 18.dp
-    val rowRadius = 14.dp
 }
 
 /** An entry of a page's ⋯ menu. */
@@ -121,9 +129,21 @@ fun CoroutineScope.showUndo(host: SnackbarHostState?, message: String, onUndo: (
     }
 }
 
+/** The search of a list page: its text, the hint, and the button that opens Sort and view. */
+class PageSearch(
+    val state: TextFieldState,
+    /** Whether the field shows in place of the title. The page closes it when a folder is opened. */
+    val open: MutableState<Boolean>,
+    val hint: String,
+    /** A dot on the Sort and view button: some filter is on. */
+    val filtersActive: Boolean,
+    val onOpenOptions: () -> Unit
+)
+
 /**
- * The top of a list page. At the top level: the page title and the ⋯ menu. Inside a folder: a
- * back arrow and the folder's name; tapping the name lists the folders above it to jump to. While
+ * The top of a list page. At the top level: the page title with search, Sort and view, and (if the
+ * page has more to offer) a ⋯ menu. Inside a folder: a back arrow and the folder's name; tapping
+ * the name lists the folders above it to jump to. Search opens in place of the title. While
  * [selectedCount] is above zero it becomes "3 selected" with Cancel and Select all.
  */
 @Composable
@@ -133,6 +153,7 @@ fun PageTopBar(
     path: List<FolderEntity>,
     onNavigate: (String?) -> Unit,
     menu: List<PageMenuItem>,
+    search: PageSearch,
     selectedCount: Int,
     allSelected: Boolean,
     onClearSelection: () -> Unit,
@@ -141,46 +162,121 @@ fun PageTopBar(
     // No fade between bar states: a fading-out bar read the new, empty path and crashed on path.last().
     val selecting = selectedCount > 0
     val atRoot = path.isEmpty()
-    run {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 72.dp)
-                .padding(start = if (selecting || !atRoot) 4.dp else 20.dp, end = 4.dp, top = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            when {
-                selecting -> {
-                    IconButton(onClick = onClearSelection) { Icon(TazIcons.Close, contentDescription = "Cancel selection") }
-                    AnimatedContent(targetState = selectedCount, modifier = Modifier.weight(1f), label = "count") { n ->
-                        Text("$n selected", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                    }
-                    IconButton(onClick = onToggleSelectAll) {
-                        Icon(TazIcons.SelectAll, contentDescription = if (allSelected) "Deselect all" else "Select all")
-                    }
-                }
-                atRoot -> {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = title,
-                            modifier = Modifier.semantics { heading() },
-                            color = MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold)
-                        )
-                        if (!subtitle.isNullOrEmpty()) {
-                            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                    PageMenu(menu)
-                }
-                else -> {
-                    IconButton(onClick = { onNavigate(path.getOrNull(path.size - 2)?.id) }) {
-                        Icon(TazIcons.ArrowBack, contentDescription = "Back")
-                    }
-                    FolderTitle(title, path, onNavigate, Modifier.weight(1f))
-                    PageMenu(menu)
+    var searchOpen by search.open
+    // Derived, so typing redraws only the field and not this whole bar.
+    val hasText by remember(search.state) { derivedStateOf { search.state.text.isNotEmpty() } }
+    val searching = !selecting && (searchOpen || hasText)
+    // Back closes an open, empty search. With text in it, the page's own Back clears the text first.
+    BackHandler(enabled = searching && !hasText) { searchOpen = false }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
+            .padding(start = if (selecting || searching || !atRoot) 4.dp else 20.dp, end = 4.dp, top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        when {
+            selecting -> {
+                IconButton(onClick = onClearSelection) { Icon(TazIcons.Close, contentDescription = "Cancel selection") }
+                Text(
+                    "$selectedCount selected",
+                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                IconButton(onClick = onToggleSelectAll) {
+                    Icon(TazIcons.SelectAll, contentDescription = if (allSelected) "Deselect all" else "Select all")
                 }
             }
+            searching -> {
+                IconButton(onClick = { search.state.replaceAllText(""); searchOpen = false }) {
+                    Icon(TazIcons.ArrowBack, contentDescription = "Close search")
+                }
+                // The keyboard opens only when search was just opened, not on coming back to a search.
+                PageSearchField(search.state, search.hint, takeFocus = !hasText, modifier = Modifier.weight(1f))
+                OptionsButton(search)
+            }
+            atRoot -> {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        modifier = Modifier.semantics { heading() },
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                    if (!subtitle.isNullOrEmpty()) {
+                        Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                IconButton(onClick = { searchOpen = true }) { Icon(TazIcons.Search, contentDescription = search.hint) }
+                OptionsButton(search)
+                PageMenu(menu)
+            }
+            else -> {
+                IconButton(onClick = { onNavigate(path.getOrNull(path.size - 2)?.id) }) {
+                    Icon(TazIcons.ArrowBack, contentDescription = "Back")
+                }
+                FolderTitle(title, path, onNavigate, Modifier.weight(1f))
+                IconButton(onClick = { searchOpen = true }) { Icon(TazIcons.Search, contentDescription = search.hint) }
+                OptionsButton(search)
+                PageMenu(menu)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OptionsButton(search: PageSearch) {
+    IconButton(onClick = search.onOpenOptions) {
+        Box {
+            Icon(TazIcons.Sliders, contentDescription = if (search.filtersActive) "Sort and view, filters on" else "Sort and view")
+            if (search.filtersActive) {
+                Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+            }
+        }
+    }
+}
+
+/** The text field of a page's search. While it is empty it offers to search the whole app instead. */
+@Composable
+private fun PageSearchField(state: TextFieldState, hint: String, takeFocus: Boolean, modifier: Modifier) {
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(Unit) { if (takeFocus) runCatching { focus.requestFocus() } }
+    val empty by remember(state) { derivedStateOf { state.text.isEmpty() } }
+    val openEverything = LocalOpenSearch.current
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .heightIn(min = 48.dp)
+            .padding(start = 18.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(modifier = Modifier.weight(1f)) {
+            if (empty) {
+                Text(
+                    hint, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+            BasicTextField(
+                state = state,
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                onKeyboardAction = { focusManager.clearFocus() }
+            )
+        }
+        if (!empty) {
+            IconButton(onClick = { state.replaceAllText("") }) {
+                Icon(TazIcons.Close, contentDescription = "Clear search", modifier = Modifier.size(20.dp))
+            }
+        } else if (openEverything != null) {
+            TextButton(onClick = openEverything) { Text("Everything") }
         }
     }
 }
@@ -220,7 +316,7 @@ private fun FolderTitle(rootLabel: String, path: List<FolderEntity>, onNavigate:
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        TazMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
                 text = { Text(rootLabel) },
                 leadingIcon = { Icon(TazIcons.Folder, contentDescription = null) },
@@ -238,84 +334,20 @@ private fun FolderTitle(rootLabel: String, path: List<FolderEntity>, onNavigate:
     }
 }
 
-/** The ⋯ button. "Search everything" comes first wherever the app offers it. */
+/** The ⋯ button, on pages that have more to offer. */
 @Composable
-private fun PageMenu(items: List<PageMenuItem>) {
-    val openSearch = LocalOpenSearch.current
-    val all = buildList {
-        if (openSearch != null) add(PageMenuItem("Search everything", TazIcons.Search, openSearch))
-        addAll(items)
-    }
+private fun PageMenu(all: List<PageMenuItem>) {
     if (all.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(TazIcons.More, contentDescription = "More options") }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        TazMenu(expanded = open, onDismissRequest = { open = false }) {
             all.forEach { item ->
                 DropdownMenuItem(
                     text = { Text(item.label) },
                     leadingIcon = item.icon?.let { icon -> { Icon(icon, contentDescription = null) } },
                     onClick = { open = false; item.onClick() }
                 )
-            }
-        }
-    }
-}
-
-/**
- * The page's search bar. The options button on the right opens Sort and view; a dot on it means
- * a filter is on.
- */
-@Composable
-fun PageSearchBar(
-    state: TextFieldState,
-    hint: String,
-    filtersActive: Boolean,
-    onOpenOptions: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = PageSpacing.edge),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainer
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 18.dp, end = 4.dp).heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(TazIcons.Search, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(12.dp))
-            Box(modifier = Modifier.weight(1f)) {
-                if (state.text.isEmpty()) {
-                    Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
-                }
-                BasicTextField(
-                    state = state,
-                    modifier = Modifier.fillMaxWidth(),
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    lineLimits = TextFieldLineLimits.SingleLine
-                )
-            }
-            if (state.text.isNotEmpty()) {
-                IconButton(onClick = { state.replaceAllText("") }) {
-                    Icon(TazIcons.Close, contentDescription = "Clear search", modifier = Modifier.size(20.dp))
-                }
-            }
-            IconButton(onClick = onOpenOptions) {
-                Box {
-                    Icon(TazIcons.Sliders, contentDescription = if (filtersActive) "Sort and view, filters on" else "Sort and view")
-                    if (filtersActive) {
-                        Box(
-                            Modifier
-                                .align(Alignment.TopEnd)
-                                .size(8.dp)
-                                .background(MaterialTheme.colorScheme.primary, CircleShape)
-                        )
-                    }
-                }
             }
         }
     }
@@ -353,6 +385,19 @@ fun ActiveFilterRow(filters: List<ActiveFilter>) {
     }
 }
 
+/** The square + in the corner. [label] says what it does to screen readers. */
+@Composable
+fun PlusButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    FloatingActionButton(
+        onClick = onClick,
+        modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        shape = RoundedCornerShape(18.dp),
+        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp, pressedElevation = 3.dp)
+    ) { Icon(TazIcons.Plus, contentDescription = label) }
+}
+
 /**
  * The single New button. A tap opens a short menu: the page's own item, then a folder in the
  * folder being shown ([folderLocation]).
@@ -364,20 +409,14 @@ fun NewButton(
     onNewItem: () -> Unit,
     folderLocation: String,
     onNewFolder: (() -> Unit)?,
+    /** One more thing this page can start, at the end of the menu. */
+    extra: PageMenuItem? = null,
     modifier: Modifier = Modifier
 ) {
     var open by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
-        ExtendedFloatingActionButton(
-            onClick = { if (onNewFolder == null) onNewItem() else open = true },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            shape = RoundedCornerShape(18.dp),
-            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 2.dp, pressedElevation = 2.dp),
-            icon = { Icon(TazIcons.Plus, contentDescription = null) },
-            text = { Text("New") }
-        )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        PlusButton("New") { if (onNewFolder == null) onNewItem() else open = true }
+        TazMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
                 text = { Text(itemLabel) },
                 leadingIcon = { Icon(itemIcon, contentDescription = null) },
@@ -395,6 +434,13 @@ fun NewButton(
                     onClick = { open = false; onNewFolder() }
                 )
             }
+            if (extra != null) {
+                DropdownMenuItem(
+                    text = { Text(extra.label) },
+                    leadingIcon = extra.icon?.let { icon -> { Icon(icon, contentDescription = null) } },
+                    onClick = { open = false; extra.onClick() }
+                )
+            }
         }
     }
 }
@@ -406,7 +452,7 @@ fun LazyGridScope.gridLabel(key: String, text: String) {
     item(key = key, span = { GridItemSpan(maxLineSpan) }, contentType = "label") {
         Text(
             text = text,
-            modifier = Modifier.padding(start = 6.dp, top = 18.dp, bottom = 4.dp).animateItem(),
+            modifier = Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp).animateItem().semantics { heading() },
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelLarge
         )
@@ -427,32 +473,27 @@ class FolderActions(
 )
 
 /**
- * A row in a list page: no divider, rounded when pressed or selected. A tap opens it (or toggles
- * it while selecting); a long-press starts selecting.
+ * A row in a list page: its slice of the card. A tap opens it (or toggles it while selecting); a
+ * long-press starts selecting.
  */
 @Composable
 fun LazyGridItemScope.PageRow(
+    place: CardPlace,
     selected: Boolean,
     selecting: Boolean,
     onOpen: () -> Unit,
     onToggle: () -> Unit,
-    leading: @Composable () -> Unit,
     modifier: Modifier = Modifier,
-    tint: Color? = null,
+    leading: (@Composable () -> Unit)? = null,
     content: @Composable RowScope.() -> Unit
 ) {
-    // No colour animation per row: it kept a running animation for every visible item.
-    val background = when {
-        selected -> MaterialTheme.colorScheme.secondaryContainer
-        tint != null -> tint
-        else -> Color.Transparent
-    }
+    val scheme = MaterialTheme.colorScheme
     Row(
         modifier = modifier
             .animateItem()
             .fillMaxWidth()
-            .clip(RoundedCornerShape(PageSpacing.rowRadius))
-            .background(background)
+            // No colour animation per row: it kept a running animation for every visible item.
+            .cardSlice(place, if (selected) scheme.secondaryContainer else scheme.surface, lineInset = if (leading != null) 70.dp else 16.dp)
             .combinedClickable(
                 onClick = { if (selecting) onToggle() else onOpen() },
                 onLongClick = onToggle,
@@ -460,24 +501,54 @@ fun LazyGridItemScope.PageRow(
                 role = if (selecting) Role.Checkbox else Role.Button
             )
             .semantics { if (selecting) stateDescription = if (selected) "Selected" else "Not selected" }
-            .heightIn(min = 64.dp)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .heightIn(min = 66.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // A plain swap: an animation per row made long lists stutter.
-        Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-            if (selecting) SelectionMark(selected, Modifier) else leading()
+        if (leading != null) {
+            Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                if (selecting) SelectionMark(selected, Modifier) else leading()
+            }
+            Spacer(Modifier.width(14.dp))
+        } else if (selecting) {
+            SelectionMark(selected, Modifier)
+            Spacer(Modifier.width(14.dp))
         }
-        Spacer(Modifier.width(14.dp))
         content()
     }
+}
+
+/** The title of a row, with the line below it. */
+@Composable
+fun RowTitle(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        modifier = modifier,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.titleMedium
+    )
+}
+
+@Composable
+fun RowDetail(text: AnnotatedString, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        modifier = modifier.padding(top = 2.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.bodyMedium
+    )
 }
 
 /** A round letter or icon badge in front of a row. */
 @Composable
 fun RowBadge(container: Color, content: Color, text: String? = null, icon: ImageVector? = null) {
     Box(
-        modifier = Modifier.size(40.dp).background(container, RoundedCornerShape(13.dp)),
+        modifier = Modifier.size(40.dp).background(container, RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.Center
     ) {
         if (icon != null) {
@@ -486,12 +557,6 @@ fun RowBadge(container: Color, content: Color, text: String? = null, icon: Image
             Text(text.orEmpty(), color = content, style = MaterialTheme.typography.titleMedium)
         }
     }
-}
-
-/** Soft colours for letter badges, picked by name so the same login always gets the same one. */
-@Composable
-fun badgeColors(seed: String): Pair<Color, Color> {
-    return softBadge(seed)
 }
 
 // ---------- selection ----------
@@ -511,9 +576,8 @@ fun SelectionBottomBar(visible: Boolean, actions: List<BarAction>, more: List<Se
         Surface(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-            tonalElevation = 2.dp,
-            shadowElevation = 4.dp
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 6.dp
         ) {
             Row(modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                 actions.forEach { action ->
@@ -523,7 +587,7 @@ fun SelectionBottomBar(visible: Boolean, actions: List<BarAction>, more: List<Se
                     var open by remember { mutableStateOf(false) }
                     Box(Modifier.weight(1f)) {
                         BarButton("More", TazIcons.More, { open = true }, Modifier.fillMaxWidth())
-                        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        TazMenu(expanded = open, onDismissRequest = { open = false }) {
                             more.forEach { action ->
                                 DropdownMenuItem(
                                     text = { Text(action.label) },
@@ -582,7 +646,7 @@ fun SheetLabel(text: String) {
     Text(
         text = text,
         modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 4.dp),
-        color = MaterialTheme.colorScheme.primary,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.labelLarge
     )
 }

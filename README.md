@@ -26,6 +26,21 @@ No account. No cloud. No tracking. Everything stays on your phone.
 
 > TAZ is not on the Play Store. You can verify the download with the SHA-256 checksum published in each release.
 
+## New in 2.7
+- **A new look**: every page is redrawn with simple cards, folders as tiles, search and sorting behind two icons, and one + button. Blue is the standard colour; pick another in Settings
+- **Faster**: pages, lists and typing in long notes do less work, and TAZ is prepared for speed when it is installed
+- **Notes**: headings with foldable sections, tables, code blocks, find and replace, word count, text size, a daily **journal**, voice notes, merge and split, and sharing as PDF or picture
+- **Sketches**: straight lines, arrows, typed text, and moving or resizing what you drew
+- **Search inside files**: PDFs, text files and English text in photos, read only on your phone (can be turned off)
+- **File tools**: join, reorder and sign PDFs, crop pictures or black parts out, open and make ZIP files, save smaller copies, expiry dates, and a player that remembers where you stopped
+- **Passwords**: recovery codes you tick off, a QR code to join your Wi-Fi, payment cards shown as a card, large-text passwords and easy-to-say passwords
+- **Home screen**: a widget with one note and a tickable checklist, Search when you long-press the icon, a New note tile, and *Save to TAZ* in other apps' share menu (off while TAZ is disguised)
+- **Security**: a check-up, an unlock history and a way to test a backup without restoring it
+- **Accent colours**
+- **Fixed**: Settings and lists keep their place when you come back from another page; auto-lock no longer cuts in while you draw, type, record or play something, and a drawing that is interrupted opens again after unlocking; opening TAZ from a shortcut no longer stacks a second copy; the New button is read out by TalkBack
+
+> The note widget can be read while TAZ is locked. Locked notes and notes in locked folders are never shown there, and opening the decoy vault or erasing TAZ empties it.
+
 ## New in 2.6
 - **Better sketches**: pinch to zoom, pages that grow as you write, a highlighter, and hold still at the end of a stroke to snap it into a straight line, circle or box
 - **Draw on photos**: mark up a photo in a note, or an image in Files (saved as a new copy, the original is kept)
@@ -143,7 +158,7 @@ No account. No cloud. No tracking. Everything stays on your phone.
 - Trashed items are not included in backups or spreadsheet exports
 
 ### ⚡ Quick note
-- **Long-press the TAZ icon** on your home screen and choose **New note**. TAZ still asks for your passcode first
+- **Long-press the TAZ icon** on your home screen and choose **New note** or **Search**. TAZ still asks for your passcode first
 
 ### 💾 Backup, restore & export
 - **Encrypted backup** to a single `.tazbackup` file, protected by a passphrase you choose
@@ -174,6 +189,8 @@ No account. No cloud. No tracking. Everything stays on your phone.
 | Security | Android Keystore, AES-256-GCM, PBKDF2, BiometricPrompt |
 | Export | [fastexcel](https://github.com/dhatim/fastexcel) |
 | QR codes | CameraX, [ZXing](https://github.com/zxing/zxing) (both on the device) |
+| Text in photos | [Tesseract](https://github.com/tesseract-ocr/tesseract) via tesseract4android (on the device) |
+| PDF tools | [PdfBox-Android](https://github.com/TomRoush/PdfBox-Android) |
 | Build | Gradle (Kotlin DSL), KSP |
 
 ## Build from source
@@ -219,7 +236,7 @@ The crypto, backup format, lock policy and password generator are pure-JVM code 
 
 ## License
 
-Released under the [MIT License](LICENSE). Bundled fonts keep their own licenses (SIL Open Font License); see `app/src/main/assets/licenses/fonts.txt`.
+Released under the [MIT License](LICENSE). Bundled fonts keep their own licenses (SIL Open Font License); see `app/src/main/assets/licenses/fonts.txt`. Tesseract, its English data and PdfBox-Android are under the Apache License 2.0.
 
 ---
 

@@ -25,6 +25,8 @@ object FileThumbnails {
     private val cache = object : LruCache<String, ImageBitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
+    // Goes up at every lock, so a preview still being read then is not kept.
+    private val generation = java.util.concurrent.atomic.AtomicInteger()
     // A few at a time, so scrolling a long grid does not decrypt dozens of images at once.
     private val permits = Semaphore(3)
 
@@ -37,6 +39,7 @@ object FileThumbnails {
     suspend fun load(repository: FileRepository, file: FileEntity, sizePx: Int): ImageBitmap? {
         if (!canPreview(file)) return null
         val key = key(file, sizePx)
+        val started = generation.get()
         cache.get(key)?.let { return it }
         return permits.withPermit {
             withContext(Dispatchers.IO) {
@@ -47,7 +50,7 @@ object FileThumbnails {
                     val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, sizePx) }
                     val bitmap = repository.openContent(file)?.use { input: InputStream -> BitmapFactory.decodeStream(input, null, options) }
                         ?: return@withContext null
-                    bitmap.asImageBitmap().also { cache.put(key, it) }
+                    bitmap.asImageBitmap().also { if (generation.get() == started) cache.put(key, it) }
                 } catch (e: Exception) {
                     null // a damaged image just shows its icon
                 } catch (e: OutOfMemoryError) {
@@ -57,8 +60,11 @@ object FileThumbnails {
         }
     }
 
-    /** Forgets every preview. Called when TAZ locks. */
-    fun clear() = cache.evictAll()
+    /** Forgets every preview. Called when TAZ locks. One still being read then is not kept either. */
+    fun clear() {
+        generation.incrementAndGet()
+        cache.evictAll()
+    }
 
     /** The largest power of two that keeps the shorter side at least [target] pixels. */
     internal fun sampleSize(width: Int, height: Int, target: Int): Int {

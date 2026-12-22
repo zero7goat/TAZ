@@ -104,7 +104,7 @@ fun PasswordGeneratorDialog(
                 Spacer(Modifier.height(16.dp))
                 when (mode) {
                     GeneratorMode.PASSWORD -> {
-                        Text("Length: ${options.length}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                        Text("Length: ${options.length}  ·  about ${PasswordGenerator.entropyBits(options)} bits", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
                         Slider(
                             value = options.length.toFloat(),
                             onValueChange = { apply(options.copy(length = it.roundToInt())) },
@@ -117,6 +117,11 @@ fun PasswordGeneratorDialog(
                             SetChip("0-9", options.digits, selectedCount) { apply(options.copy(digits = !options.digits)) }
                             SetChip("#$%", options.symbols, selectedCount) { apply(options.copy(symbols = !options.symbols)) }
                         }
+                        FilterChip(
+                            selected = options.speakable,
+                            onClick = { apply(options.copy(speakable = !options.speakable)) },
+                            label = { Text("Easy to say") }
+                        )
                     }
                     GeneratorMode.PASSPHRASE -> {
                         Text(
@@ -230,7 +235,7 @@ private fun ResultBox(text: String) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer
+        color = MaterialTheme.colorScheme.surfaceVariant
     ) {
         Text(
             text = text,

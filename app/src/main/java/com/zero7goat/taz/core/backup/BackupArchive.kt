@@ -553,7 +553,8 @@ class BackupArchiveReader(
             isFavorite = it.getBoolean("isFavorite"),
             createdAt = it.getLong("createdAt"),
             updatedAt = it.getLong("updatedAt"),
-            isLocked = it.optBoolean("isLocked", false)
+            isLocked = it.optBoolean("isLocked", false),
+            expiresAt = if (it.has("expiresAt") && !it.isNull("expiresAt")) it.getLong("expiresAt") else null
         )
     }
 
@@ -723,6 +724,7 @@ private fun filesJson(files: List<FileRecord>): String = JSONArray().also { arra
                 .put("createdAt", it.createdAt)
                 .put("updatedAt", it.updatedAt)
                 .put("isLocked", it.isLocked)
+                .put("expiresAt", it.expiresAt ?: JSONObject.NULL)
         )
     }
 }.toString()

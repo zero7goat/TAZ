@@ -226,8 +226,22 @@ object TazMigrations {
         }
     }
 
+    /** 2.7: text read from files, encrypted, for search. */
+    val MIGRATION_10_11_SQL: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS `file_text` (`fileId` TEXT NOT NULL, `textCipher` BLOB, `source` TEXT NOT NULL, " +
+            "`readerVersion` INTEGER NOT NULL, `readAt` INTEGER NOT NULL, PRIMARY KEY(`fileId`), " +
+            "FOREIGN KEY(`fileId`) REFERENCES `files`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "ALTER TABLE `files` ADD COLUMN `expiresAt` INTEGER"
+    )
+
+    val MIGRATION_10_11: Migration = object : Migration(10, 11) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_10_11_SQL.forEach { db.execSQL(it) }
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
-        MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10
+        MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11
     )
 }

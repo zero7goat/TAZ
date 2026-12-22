@@ -60,6 +60,9 @@ object AppContainer {
                         // "Erase after too many wrong passcodes": everything goes, then TAZ starts empty.
                         AppReset.eraseEverything(app)
                         AppReset.restart(app)
+                    },
+                    onUnlockEvent = { event ->
+                        appScope.launch { features.setUnlockHistory { com.zero7goat.taz.core.security.UnlockHistory.append(it, event) } }
                     }
                 ).also { manager ->
                     lockManager = manager

@@ -125,7 +125,7 @@ fun DuplicatesDialog(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(scheme.surfaceContainerHigh)
+                            .background(scheme.surfaceVariant)
                             .padding(vertical = 6.dp)
                     ) {
                         Text(

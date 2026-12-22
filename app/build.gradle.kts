@@ -17,8 +17,8 @@ android {
         applicationId = "com.zero7goat.taz"
         minSdk = 26
         targetSdk = 37
-        versionCode = 10
-        versionName = "2.6"
+        versionCode = 11
+        versionName = "2.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -54,6 +54,12 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    packaging {
+        // Tables for post-quantum signatures, pulled in by the PDF library and never used.
+        resources.excludes += "org/bouncycastle/pqc/**"
+        // 32-bit x86 phones are long gone; there TAZ works without reading text in photos.
+        jniLibs.excludes += setOf("lib/x86/libtesseract.so", "lib/x86/libleptonica.so", "lib/x86/libjpeg.so", "lib/x86/libpngx.so")
     }
     // Exported Room schemas, so instrumented migration tests can open an older database version.
     sourceSets {
@@ -95,6 +101,10 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(libs.androidx.camera.video)
     implementation(libs.zxing.core)
+    // On-device OCR for "search inside files". No network use.
+    implementation(libs.tesseract4android)
+    // Reads PDF text, joins and reorders pages, and places signatures without re-drawing pages. No network use.
+    implementation(libs.pdfbox.android)
     // Autofill suggestions shown in the keyboard strip (Android 11+).
     implementation(libs.androidx.autofill)
     // Scheduled automatic backups and reminders, run on the device (no network).

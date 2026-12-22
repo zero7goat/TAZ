@@ -41,12 +41,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.itemsIndexed
+import com.zero7goat.taz.core.ui.CardPlace
+import com.zero7goat.taz.core.ui.CardRow
+import com.zero7goat.taz.core.ui.IconBadge
+import com.zero7goat.taz.core.ui.PageNote
+import com.zero7goat.taz.core.ui.PageSpacing
+import com.zero7goat.taz.core.ui.PlusButton
+import com.zero7goat.taz.core.ui.SubPageBar
 import com.zero7goat.taz.core.tags.TagResult
 import com.zero7goat.taz.core.tags.TagUsageRow
 import com.zero7goat.taz.core.ui.EmptyState
 import com.zero7goat.taz.core.ui.FolderNameDialog
-import com.zero7goat.taz.core.ui.ScreenHeader
-import com.zero7goat.taz.core.ui.TazFab
 import com.zero7goat.taz.core.ui.TazIcons
 import kotlinx.coroutines.launch
 
@@ -69,16 +76,8 @@ fun TagsScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
 
     Box(modifier = modifier.systemBarsPadding()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
-                IconButton(onClick = onClose) { Icon(TazIcons.ChevronLeft, contentDescription = "Back") }
-            }
-            ScreenHeader("Tags")
-            Text(
-                text = "Tags group notes, logins and files across folders. Deleting a tag never deletes the items.",
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium
-            )
+            SubPageBar("Tags", onClose)
+            PageNote("Tags group notes, logins and files across folders. Deleting a tag never deletes the items.", Modifier.padding(bottom = 8.dp))
             AnimatedContent(
                 targetState = usage?.isEmpty(),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -94,25 +93,22 @@ fun TagsScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
                             message = "Create a tag here, or add one while editing a note, login or file."
                         )
                     }
-                    false -> LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        items(usage.orEmpty(), key = { it.id }) { tag ->
+                    false -> LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = PageSpacing.edge, end = PageSpacing.edge, bottom = 112.dp)) {
+                        val tags = usage.orEmpty()
+                        itemsIndexed(tags, key = { _, it -> it.id }) { index, tag ->
                             TagRow(
                                 tag = tag,
+                                place = CardPlace.of(index, tags.size),
                                 onRename = { renameError = null; renaming = tag },
                                 onDelete = { deleting = tag },
                                 modifier = Modifier.animateItem()
                             )
                         }
-                        item { Spacer(Modifier.size(96.dp)) }
                     }
                 }
             }
         }
-        TazFab(
-            label = "New tag",
-            onClick = { createError = null; creating = true },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
-        )
+        PlusButton("New tag", Modifier.align(Alignment.BottomEnd).padding(16.dp)) { createError = null; creating = true }
     }
 
     if (creating) {
@@ -184,33 +180,21 @@ fun TagsScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TagRow(tag: TagUsageRow, onRename: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier = modifier) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onRename, onClickLabel = "Rename")
-                .heightIn(min = 60.dp)
-                .padding(start = 20.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(TazIcons.Tag, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(tag.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    text = when (tag.usage) {
-                        0 -> "Not used"
-                        1 -> "1 item"
-                        else -> "${tag.usage} items"
-                    },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            IconButton(onClick = onRename) { Icon(TazIcons.Edit, contentDescription = "Rename ${tag.name}") }
-            IconButton(onClick = onDelete) { Icon(TazIcons.Trash, contentDescription = "Delete ${tag.name}") }
-        }
-        HorizontalDivider(modifier = Modifier.padding(start = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
-    }
+private fun TagRow(tag: TagUsageRow, place: CardPlace, onRename: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
+    CardRow(
+        title = tag.name,
+        subtitle = when (tag.usage) {
+            0 -> "Not used"
+            1 -> "1 item"
+            else -> "${tag.usage} items"
+        },
+        place = place,
+        modifier = modifier,
+        leading = { IconBadge(TazIcons.Tag) },
+        trailing = {
+            IconButton(onClick = onDelete) { Icon(TazIcons.Trash, contentDescription = "Delete ${tag.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        },
+        onClickLabel = "Rename",
+        onClick = onRename
+    )
 }

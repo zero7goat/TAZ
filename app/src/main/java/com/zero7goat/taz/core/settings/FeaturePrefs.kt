@@ -66,7 +66,25 @@ data class FeatureSettings(
     /** True once every stored file has been encrypted. */
     val filesEncrypted: Boolean = false,
     /** Ticking a checklist item moves it below the ones still to do. */
-    val tickedToBottom: Boolean = true
+    val tickedToBottom: Boolean = true,
+    /** Read the words in files (on the phone) so search finds them. */
+    val searchInsideFiles: Boolean = true,
+    /** Where long recordings and videos were left, as "fileId|milliseconds". */
+    val playbackPositions: Set<String> = emptySet(),
+    /** Accent colour of the app, by key; empty is black and white. */
+    val accent: String = com.zero7goat.taz.ui.theme.Accent.DEFAULT.key,
+    /** Reading size of note text in percent (the whole app has its own setting). */
+    val noteTextPercent: Int = 100,
+    /** One-time tips already shown. */
+    val seenTips: Set<String> = emptySet(),
+    /** Which note each home-screen note widget shows (widget id to note id). */
+    val widgetNotes: Map<Int, String> = emptyMap(),
+    /** True from opening the decoy vault until the real one is unlocked again: widgets stay empty. */
+    val widgetsHidden: Boolean = false,
+    /** When a backup was last saved or tested successfully (epoch ms), or 0. */
+    val lastManualBackupAt: Long = 0L,
+    /** Times TAZ was unlocked and wrong passcodes were typed, newest last (see UnlockHistory). */
+    val unlockHistory: String = ""
 )
 
 class FeaturePrefs(private val dataStore: DataStore<Preferences>) {
@@ -108,6 +126,26 @@ class FeaturePrefs(private val dataStore: DataStore<Preferences>) {
     suspend fun setLastSeenVersion(version: Int) = update { it[LAST_SEEN] = version }
     suspend fun setFilesEncrypted() = update { it[FILES_ENCRYPTED] = true }
     suspend fun setTickedToBottom(on: Boolean) = update { it[TICKED_TO_BOTTOM] = on }
+    suspend fun setSearchInsideFiles(on: Boolean) = update { it[SEARCH_INSIDE] = on }
+    suspend fun setAccent(key: String) = update { it[ACCENT] = key }
+    suspend fun setNoteTextPercent(percent: Int) = update { it[NOTE_TEXT] = percent.coerceIn(80, 200) }
+    suspend fun setTipSeen(key: String) = update { it[TIPS] = (it[TIPS] ?: emptySet()) + key }
+
+    suspend fun setWidgetsHidden(hidden: Boolean) = update { it[WIDGETS_HIDDEN] = hidden }
+    suspend fun setLastManualBackupAt(at: Long) = update { it[MANUAL_BACKUP_AT] = at }
+    suspend fun setUnlockHistory(change: (String) -> String) = update { it[UNLOCK_HISTORY] = change(it[UNLOCK_HISTORY].orEmpty()) }
+
+    /** Sets (or with null forgets) the note shown by [widgetIds]. */
+    suspend fun setWidgetNote(widgetIds: List<Int>, noteId: String?) = update {
+        val others = (it[WIDGET_NOTES] ?: emptySet()).filterNot { entry -> entry.substringBefore('|').toIntOrNull() in widgetIds }
+        it[WIDGET_NOTES] = (others + if (noteId == null) emptyList() else widgetIds.map { id -> "$id|$noteId" }).toSet()
+    }
+
+    /** Remembers where playing [fileId] stopped; null forgets it. */
+    suspend fun setPlaybackPosition(fileId: String, position: Int?) = update {
+        val others = (it[PLAYBACK] ?: emptySet()).filterNot { entry -> entry.startsWith("$fileId|") }.takeLast(99)
+        it[PLAYBACK] = (others + listOfNotNull(position?.let { ms -> "$fileId|$ms" })).toSet()
+    }
 
     suspend fun addNotified(keys: Collection<String>) = update {
         // Bounded, so years of reminders can't grow the file without limit.
@@ -130,7 +168,18 @@ class FeaturePrefs(private val dataStore: DataStore<Preferences>) {
         lastSeenVersion = this[LAST_SEEN] ?: 0,
         notifiedKeys = this[NOTIFIED] ?: emptySet(),
         filesEncrypted = this[FILES_ENCRYPTED] ?: false,
-        tickedToBottom = this[TICKED_TO_BOTTOM] ?: true
+        tickedToBottom = this[TICKED_TO_BOTTOM] ?: true,
+        searchInsideFiles = this[SEARCH_INSIDE] ?: true,
+        playbackPositions = this[PLAYBACK] ?: emptySet(),
+        accent = this[ACCENT] ?: com.zero7goat.taz.ui.theme.Accent.DEFAULT.key,
+        noteTextPercent = this[NOTE_TEXT] ?: 100,
+        seenTips = this[TIPS] ?: emptySet(),
+        widgetNotes = (this[WIDGET_NOTES] ?: emptySet()).mapNotNull { entry ->
+            entry.substringBefore('|').toIntOrNull()?.let { id -> id to entry.substringAfter('|') }
+        }.toMap(),
+        widgetsHidden = this[WIDGETS_HIDDEN] ?: false,
+        lastManualBackupAt = this[MANUAL_BACKUP_AT] ?: 0L,
+        unlockHistory = this[UNLOCK_HISTORY].orEmpty()
     )
 
     companion object {
@@ -150,6 +199,15 @@ class FeaturePrefs(private val dataStore: DataStore<Preferences>) {
         private val NOTIFIED = stringSetPreferencesKey("notified_keys")
         private val FILES_ENCRYPTED = booleanPreferencesKey("files_encrypted")
         private val TICKED_TO_BOTTOM = booleanPreferencesKey("ticked_to_bottom")
+        private val SEARCH_INSIDE = booleanPreferencesKey("search_inside_files")
+        private val PLAYBACK = stringSetPreferencesKey("playback_positions")
+        private val ACCENT = stringPreferencesKey("accent")
+        private val NOTE_TEXT = intPreferencesKey("note_text_percent")
+        private val TIPS = stringSetPreferencesKey("seen_tips")
+        private val WIDGET_NOTES = stringSetPreferencesKey("widget_notes")
+        private val WIDGETS_HIDDEN = booleanPreferencesKey("widgets_hidden")
+        private val MANUAL_BACKUP_AT = longPreferencesKey("manual_backup_at")
+        private val UNLOCK_HISTORY = stringPreferencesKey("unlock_history")
 
         /** The encrypted automatic-backup passphrase (Base64 of Keystore ciphertext). */
         val AUTO_BACKUP_SECRET = stringPreferencesKey("auto_backup_secret")

@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.wrapContentSize
 import com.zero7goat.taz.core.ui.ItemLooks
-import com.zero7goat.taz.core.ui.badgeColors
+import com.zero7goat.taz.core.ui.softBadge
 import com.zero7goat.taz.core.ui.lookColors
 import com.zero7goat.taz.features.passwords.domain.Categories
 import com.zero7goat.taz.core.ui.TazIcons
@@ -86,7 +86,7 @@ fun CategoryButton(category: LoginCategory, onClick: () -> Unit, modifier: Modif
         modifier = modifier,
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer
+        color = MaterialTheme.colorScheme.surfaceVariant
     ) {
         Row(
             modifier = Modifier.padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
@@ -156,7 +156,7 @@ fun CategoryPickerSheet(
                                     Modifier
                                 }
                             )
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
                             .clickable(role = Role.RadioButton) { onSelect(category) }
                             .padding(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -200,7 +200,7 @@ fun LoginDefaultIcon(serviceName: String, category: LoginCategory, modifier: Mod
 @Composable
 fun LoginBadge(serviceName: String, icon: String?, color: Int, category: LoginCategory, modifier: Modifier = Modifier, size: Dp = 40.dp) {
     val seed = if (category.key == Categories.LOGIN.key) serviceName else category.key
-    val (fill, content) = lookColors(color) ?: badgeColors(seed)
+    val (fill, content) = lookColors(color) ?: softBadge(seed)
     val picked = ItemLooks.iconVector(icon)
     Box(modifier = modifier.size(size).background(fill, CircleShape), contentAlignment = Alignment.Center) {
         if (picked != null) {

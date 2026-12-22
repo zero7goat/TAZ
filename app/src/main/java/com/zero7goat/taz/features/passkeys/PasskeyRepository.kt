@@ -76,7 +76,7 @@ class PasskeyRepository(private val dao: PasskeyDao, private val cipher: FieldCi
             val count = passkey.signCount + 1
             val authData = WebAuthn.authenticatorData(passkey.rpId, count)
             val clientData = if (clientDataHash == null) WebAuthn.clientDataJson("webauthn.get", options.challenge, origin, packageName) else null
-            val hash = clientDataHash ?: WebAuthn.sha256(clientData!!)
+            val hash = clientDataHash ?: WebAuthn.sha256(requireNotNull(clientData))
             val pkcs8 = Base64.getDecoder().decode(cipher.decrypt(passkey.privateKeyCipher, aad(passkey.id)))
             val signature = try {
                 WebAuthn.sign(WebAuthn.privateKeyFrom(pkcs8), authData, hash)

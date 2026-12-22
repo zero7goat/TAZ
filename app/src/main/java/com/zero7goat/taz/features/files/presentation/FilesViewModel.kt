@@ -29,6 +29,10 @@ import com.zero7goat.taz.features.files.domain.DateFilter
 import com.zero7goat.taz.features.files.domain.FileCategory
 import com.zero7goat.taz.features.files.domain.FileSort
 import com.zero7goat.taz.features.files.domain.FilesQuery
+import com.zero7goat.taz.features.files.domain.formatFileSize
+import com.zero7goat.taz.features.files.data.ZipItem
+import com.zero7goat.taz.features.files.data.ZipTools
+import androidx.compose.ui.graphics.asAndroidBitmap
 import com.zero7goat.taz.features.files.domain.SizeFilter
 import com.zero7goat.taz.features.files.domain.selectFiles
 import java.io.File
@@ -44,6 +48,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -73,7 +78,9 @@ class FilesViewModel(
     /** Runs several writes as one, so the list refreshes once (a database transaction in the app). */
     private val batch: suspend (suspend () -> Unit) -> Unit = { it() },
     /** Which locked folders are open; search and filter results leave out what the others hold. */
-    folderAccess: Flow<FolderAccess> = flowOf(FolderAccess.OPEN)
+    folderAccess: Flow<FolderAccess> = flowOf(FolderAccess.OPEN),
+    /** App-private folder for files being made; null in tests that make none. */
+    private val workRoot: File? = null
 ) : ViewModel() {
 
     private val query = MutableStateFlow(FilesQuery())
@@ -82,9 +89,10 @@ class FilesViewModel(
         repository.observeFiles(),
         folderRepository.observeFolders(FolderModule.FILES),
         query,
-        tagRepository?.observeTagsByItem(TagTarget.FILE) ?: flowOf(emptyMap())
-    ) { files, folders, currentQuery, tags ->
-        val selection = selectFiles(files, folders, currentQuery, System.currentTimeMillis())
+        tagRepository?.observeTagsByItem(TagTarget.FILE) ?: flowOf(emptyMap()),
+        repository.observeFoundInside(query.map { it.text })
+    ) { files, folders, currentQuery, tags, foundInside ->
+        val selection = selectFiles(files, folders, currentQuery, System.currentTimeMillis(), foundInside = foundInside)
         FilesUiState(
             files = selection.files,
             folders = selection.folders,
@@ -233,6 +241,98 @@ class FilesViewModel(
         }
     }
 
+    /**
+     * Stores a new file made inside TAZ (joined pages, an edited picture…) in [folderId]. [write] fills
+     * a plain temporary copy in app-private cache, which is deleted once it is encrypted. Null on failure.
+     */
+    suspend fun saveNew(name: String, folderId: String?, write: (File) -> Unit): FileEntity? =
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val dir = File(workRoot ?: return@withContext null, java.util.UUID.randomUUID().toString())
+            try {
+                dir.mkdirs()
+                val temp = File(dir, com.zero7goat.taz.core.storage.sanitizeFileName(name))
+                write(temp)
+                (repository.importUri(Uri.fromFile(temp), folderId) as? ImportResult.Imported)?.file
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            } catch (e: OutOfMemoryError) {
+                null
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+    /** Packs [files] into one ZIP next to them. */
+    fun zip(files: List<FileEntity>) {
+        if (files.isEmpty()) return
+        viewModelScope.launch {
+            val name = if (files.size == 1) files.first().displayName.substringBeforeLast('.').ifBlank { "Files" } + ".zip" else "Files.zip"
+            val folder = files.map { it.folderId }.distinct().singleOrNull()
+            val saved = saveNew(name, folder) { target -> ZipTools.create(files.map { f -> f.displayName to { repository.openContent(f) } }, target) }
+            _messages.tryEmit(if (saved != null) "Saved as \"${saved.displayName}\"" else "Couldn't make the ZIP. Check free storage.")
+        }
+    }
+
+    /** Saves smaller copies of [files] (pictures) next to them. The originals stay. */
+    fun makeSmaller(files: List<FileEntity>) {
+        viewModelScope.launch {
+            var before = 0L
+            var after = 0L
+            var made = 0
+            files.forEach { file ->
+                val source = kotlinx.coroutines.withContext(Dispatchers.IO) { repository.resolveBlob(file) } ?: return@forEach
+                val saved = saveNew(file.displayName.substringBeforeLast('.').ifBlank { "Image" } + " (smaller).jpg", file.folderId) { target ->
+                    val image = decodeImageForViewer(source, SMALLER_SIDE)?.bitmap?.asAndroidBitmap() ?: error("Not a picture")
+                    target.outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }
+                    if (target.length() >= file.sizeBytes) error("Already small")
+                }
+                if (saved != null) { made++; before += file.sizeBytes; after += saved.sizeBytes }
+            }
+            _messages.tryEmit(
+                when (made) {
+                    0 -> "Already about as small as it gets"
+                    1 -> "Saved a smaller copy: ${formatFileSize(before)} → ${formatFileSize(after)}"
+                    else -> "Saved $made smaller copies: ${formatFileSize(before)} → ${formatFileSize(after)}"
+                }
+            )
+        }
+    }
+
+    /** Unpacks [items] of the ZIP [file] into a new folder next to it, or a single one beside it. */
+    fun unzip(file: FileEntity, items: List<ZipItem>) {
+        viewModelScope.launch {
+            val zip = kotlinx.coroutines.withContext(Dispatchers.IO) { repository.resolveBlob(file) }
+            if (zip == null) {
+                _messages.tryEmit("The stored copy of this file is missing")
+                return@launch
+            }
+            val folderId = if (items.size == 1) file.folderId else {
+                folderRepository.createFolder(FolderModule.FILES, file.displayName.substringBeforeLast('.').ifBlank { "Unpacked" }.take(60), file.folderId).id
+            }
+            var done = 0
+            items.forEach { item ->
+                val limit = zip.usableSpace / 3
+                if (saveNew(item.name, folderId) { ZipTools.extract(zip, item, it, limit) } != null) done++
+            }
+            _messages.tryEmit(
+                when {
+                    done == items.size && done == 1 -> "\"${items.first().name}\" is now in Files"
+                    done == items.size -> "Unpacked $done files into a new folder"
+                    else -> "Unpacked $done of ${items.size} files. The others couldn't be read."
+                }
+            )
+        }
+    }
+
+    fun setExpiresAt(file: FileEntity, expiresAt: Long?) {
+        viewModelScope.launch { repository.setExpiresAt(file.id, expiresAt) }
+    }
+
+    /** The text TAZ read from the file, or null when there is none (yet). */
+    fun observeText(fileId: String): Flow<String?> = repository.observeText(fileId)
+
     fun importFiles(uris: List<Uri>, cleanup: List<java.io.File> = emptyList()) {
         if (uris.isEmpty()) return
         if (_importProgress.value != null) {
@@ -339,6 +439,8 @@ class FilesViewModel(
     }
 
     companion object {
+        private const val SMALLER_SIDE = 1600
+
         fun factory(context: Context): ViewModelProvider.Factory {
             val appContext = context.applicationContext
             return object : ViewModelProvider.Factory {
@@ -349,14 +451,16 @@ class FilesViewModel(
                         dao = database.fileDao(),
                         store = VaultFileStore(VaultPaths.root(appContext)),
                         cipher = FileAccess.cipher(),
-                        appContext = appContext
+                        appContext = appContext,
+                        textDao = database.fileTextDao()
                     )
                     return FilesViewModel(
                         repository,
                         FolderRepository(database.folderDao()),
                         TagRepository(database.tagDao()),
                         batch = { block -> database.withTransaction { block() } },
-                        folderAccess = com.zero7goat.taz.core.AppContainer.lockManager(appContext).folderAccess()
+                        folderAccess = com.zero7goat.taz.core.AppContainer.lockManager(appContext).folderAccess(),
+                        workRoot = File(appContext.cacheDir, "making")
                     ) as T
                 }
             }

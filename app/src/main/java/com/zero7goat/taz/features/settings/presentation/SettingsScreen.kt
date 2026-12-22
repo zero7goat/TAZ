@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -42,6 +41,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import com.zero7goat.taz.core.ui.CardGroup
+import com.zero7goat.taz.core.ui.CardLine
+import com.zero7goat.taz.core.ui.GroupLabel
+import com.zero7goat.taz.core.ui.IconBadge
+import com.zero7goat.taz.core.ui.SubPageBar
 import com.zero7goat.taz.core.security.BiometricAuth
 import com.zero7goat.taz.core.security.BiometricAvailability
 import com.zero7goat.taz.core.settings.AutoLockTimeout
@@ -63,7 +69,6 @@ import android.os.Build
 import com.zero7goat.taz.core.settings.FontSize
 import com.zero7goat.taz.core.settings.ThemeMode
 import com.zero7goat.taz.core.ui.AppFonts
-import com.zero7goat.taz.core.ui.ScreenHeader
 import com.zero7goat.taz.core.ui.TazIcons
 import com.zero7goat.taz.core.ui.findFragmentActivity
 import com.zero7goat.taz.features.autofill.openAutofillSettings
@@ -95,6 +100,10 @@ private sealed interface SettingsDialog {
     data object RemindersChoice : SettingsDialog
     data object ReceiveLogin : SettingsDialog
     data object NewPhone : SettingsDialog
+    data object TestBackup : SettingsDialog
+    data object Checkup : SettingsDialog
+    data object History : SettingsDialog
+    data object AccentColour : SettingsDialog
 }
 
 private fun ThemeMode.label() = when (this) {
@@ -165,6 +174,13 @@ fun SettingsScreen(
             dialog = SettingsDialog.RestoreConfirm
         }
     }
+    val pickTest = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            viewModel.selectRestoreFile(uri)
+            viewModel.clearPassphrases()
+            dialog = SettingsDialog.TestBackup
+        }
+    }
     val createExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(XLSX_MIME)) { uri ->
         if (uri != null) viewModel.startExport(uri)
     }
@@ -213,14 +229,21 @@ fun SettingsScreen(
             .verticalScroll(scrollState)
     ) {
         if (section == null) {
-            ScreenHeader("Settings")
-            SettingsOverview(lockEnabled = lockEnabled, autofillEnabled = autofillEnabled, onOpen = { section = it })
-            if (lockEnabled) {
-                Spacer(Modifier.height(8.dp))
-                SettingRow("Lock now", null, icon = TazIcons.Lock) { viewModel.lock.lockNow() }
+            Text(
+                "Settings",
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp).semantics { heading() },
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
+            )
+            CardGroup { SettingsOverview(lockEnabled = lockEnabled, autofillEnabled = autofillEnabled, onOpen = { section = it }) }
+            Spacer(Modifier.height(16.dp))
+            CardGroup {
+                    if (lockEnabled) {
+                        SettingRow("Lock now", null, icon = TazIcons.Lock) { viewModel.lock.lockNow() }
+                        RowDivider(54.dp)
+                    }
+                    SettingRow("Check for updates", "Version $installedVersion", icon = TazIcons.Download) { UpdateController.check(context) }
             }
-            Spacer(Modifier.height(8.dp))
-            SettingRow("Check for updates", "Version $installedVersion", icon = TazIcons.Download) { UpdateController.check(context) }
             Text(
                 text = "TAZ works offline. No account, no cloud, no tracking.\nIt only goes online when you check for updates.",
                 modifier = Modifier
@@ -234,97 +257,115 @@ fun SettingsScreen(
 
         if (section == SettingsSection.APPEARANCE) {
             SectionHeader(SettingsSection.APPEARANCE) { section = null }
-            SettingRow("Theme", settings.themeMode.label()) { dialog = SettingsDialog.Theme }
-            RowDivider()
-            SettingRow("Font", AppFonts.labelFor(settings.fontKey)) { dialog = SettingsDialog.Font }
-            RowDivider()
-            SettingRow("Text size", settings.fontSize.label()) { dialog = SettingsDialog.TextSize }
-            if (Build.VERSION.SDK_INT >= 31) {
+            CardGroup {
+                SettingRow("Theme", settings.themeMode.label()) { dialog = SettingsDialog.Theme }
                 RowDivider()
-                SwitchRow(
-                    title = "Match wallpaper colours",
-                    subtitle = "Material You colours from your wallpaper.",
-                    checked = features.dynamicColor,
-                    enabled = true
-                ) { on -> scope.launch { featurePrefs.setDynamicColor(on) } }
+                SettingRow("Font", AppFonts.labelFor(settings.fontKey)) { dialog = SettingsDialog.Font }
+                RowDivider()
+                SettingRow("Text size", settings.fontSize.label()) { dialog = SettingsDialog.TextSize }
+                RowDivider()
+                SettingRow(
+                    "Accent colour",
+                    if (features.dynamicColor && Build.VERSION.SDK_INT >= 31) "From your wallpaper" else com.zero7goat.taz.ui.theme.Accent.fromKey(features.accent)?.label ?: "Black and white",
+                    enabled = !(features.dynamicColor && Build.VERSION.SDK_INT >= 31)
+                ) { dialog = SettingsDialog.AccentColour }
+                if (Build.VERSION.SDK_INT >= 31) {
+                    RowDivider()
+                    SwitchRow(
+                        title = "Match wallpaper colours",
+                        subtitle = "Material You colours from your wallpaper.",
+                        checked = features.dynamicColor,
+                        enabled = true
+                    ) { on -> scope.launch { featurePrefs.setDynamicColor(on) } }
+                }
             }
-
         }
 
         if (section == SettingsSection.SECURITY) {
             SectionHeader(SettingsSection.SECURITY) { section = null }
-            SettingRow("App lock", if (lockEnabled) "On" else "Off") {
-                dialog = if (lockEnabled) SettingsDialog.LockOptions else SettingsDialog.SetPasscode
-            }
-            RowDivider()
-            SwitchRow(
-                title = "Biometric unlock",
-                subtitle = biometricSubtitle,
-                checked = settings.biometricEnabled && lockEnabled,
-                enabled = lockEnabled && biometric == BiometricAvailability.AVAILABLE
-            ) { wantOn ->
-                if (!wantOn) {
-                    viewModel.setBiometricEnabled(false)
-                } else if (activity != null) {
-                    // Prove it works before relying on it.
-                    BiometricAuth.authenticate(
-                        activity = activity,
-                        title = "Turn on biometric unlock",
-                        subtitle = "Confirm it's you",
-                        negativeButtonText = "Cancel",
-                        onSuccess = { viewModel.setBiometricEnabled(true) },
-                        onFailure = { onMessage("Biometric unlock was not turned on") }
-                    )
+            CardGroup {
+                SettingRow("Security check-up", null, icon = TazIcons.Shield) { dialog = SettingsDialog.Checkup }
+                RowDivider()
+                SettingRow("App lock", if (lockEnabled) "On" else "Off") {
+                    dialog = if (lockEnabled) SettingsDialog.LockOptions else SettingsDialog.SetPasscode
+                }
+                RowDivider()
+                SwitchRow(
+                    title = "Biometric unlock",
+                    subtitle = biometricSubtitle,
+                    checked = settings.biometricEnabled && lockEnabled,
+                    enabled = lockEnabled && biometric == BiometricAvailability.AVAILABLE
+                ) { wantOn ->
+                    if (!wantOn) {
+                        viewModel.setBiometricEnabled(false)
+                    } else if (activity != null) {
+                        // Prove it works before relying on it.
+                        BiometricAuth.authenticate(
+                            activity = activity,
+                            title = "Turn on biometric unlock",
+                            subtitle = "Confirm it's you",
+                            negativeButtonText = "Cancel",
+                            onSuccess = { viewModel.setBiometricEnabled(true) },
+                            onFailure = { onMessage("Biometric unlock was not turned on") }
+                        )
+                    }
+                }
+                RowDivider()
+                SettingRow("Auto-lock", settings.autoLockTimeout.label(), enabled = lockEnabled) {
+                    dialog = SettingsDialog.AutoLock
+                }
+                RowDivider()
+                SwitchRow(
+                    title = "Hide in app switcher",
+                    subtitle = "Also blocks screenshots.",
+                    checked = settings.hideInRecents,
+                    enabled = true
+                ) { viewModel.setHideInRecents(it) }
+                RowDivider()
+                // In the decoy vault, nothing hints that a duress passcode exists.
+                if (!VaultMode.isDecoy) {
+                    SettingRow("Duress passcode", if (hasDuress) "On" else "Off", enabled = lockEnabled) { dialog = SettingsDialog.Duress }
+                    RowDivider()
+                }
+                SettingRow(
+                    "Erase after wrong passcodes",
+                    if (features.wipeAfterAttempts == 0) "Never" else "After ${features.wipeAfterAttempts}",
+                    enabled = lockEnabled
+                ) { dialog = SettingsDialog.WipeAfter }
+                RowDivider()
+                SwitchRow(
+                    title = "Lock when the screen turns off",
+                    subtitle = null,
+                    checked = features.lockOnScreenOff && lockEnabled,
+                    enabled = lockEnabled
+                ) { on -> scope.launch { featurePrefs.setLockOnScreenOff(on) } }
+                RowDivider()
+                SettingRow("App icon", if (features.disguise == AppDisguise.NONE) "TAZ" else features.disguise.label) { dialog = SettingsDialog.AppIconChoice }
+                RowDivider()
+                SettingRow("Clear copied passwords", settings.clipboardClearTimeout.label()) {
+                    dialog = SettingsDialog.Clipboard
+                }
+                // The decoy vault shows no history: it would name the other vault.
+                if (!VaultMode.isDecoy) {
+                    RowDivider()
+                    SettingRow("Unlock history", null, enabled = lockEnabled) { dialog = SettingsDialog.History }
                 }
             }
-            RowDivider()
-            SettingRow("Auto-lock", settings.autoLockTimeout.label(), enabled = lockEnabled) {
-                dialog = SettingsDialog.AutoLock
-            }
-            RowDivider()
-            SwitchRow(
-                title = "Hide in app switcher",
-                subtitle = "Also blocks screenshots.",
-                checked = settings.hideInRecents,
-                enabled = true
-            ) { viewModel.setHideInRecents(it) }
-            RowDivider()
-            // In the decoy vault, nothing hints that a duress passcode exists.
-            if (!VaultMode.isDecoy) {
-                SettingRow("Duress passcode", if (hasDuress) "On" else "Off", enabled = lockEnabled) { dialog = SettingsDialog.Duress }
-                RowDivider()
-            }
-            SettingRow(
-                "Erase after wrong passcodes",
-                if (features.wipeAfterAttempts == 0) "Never" else "After ${features.wipeAfterAttempts}",
-                enabled = lockEnabled
-            ) { dialog = SettingsDialog.WipeAfter }
-            RowDivider()
-            SwitchRow(
-                title = "Lock when the screen turns off",
-                subtitle = null,
-                checked = features.lockOnScreenOff && lockEnabled,
-                enabled = lockEnabled
-            ) { on -> scope.launch { featurePrefs.setLockOnScreenOff(on) } }
-            RowDivider()
-            SettingRow("App icon", if (features.disguise == AppDisguise.NONE) "TAZ" else features.disguise.label) { dialog = SettingsDialog.AppIconChoice }
-            RowDivider()
-            SettingRow("Clear copied passwords", settings.clipboardClearTimeout.label()) {
-                dialog = SettingsDialog.Clipboard
-            }
-
         }
 
         if (section == SettingsSection.PASSWORDS) {
             SectionHeader(SettingsSection.PASSWORDS) { section = null }
             SectionLabel("Autofill")
-            SettingRow(
-                "Fill logins in other apps",
-                if (autofillEnabled) "On" else "Off",
-                icon = TazIcons.Autofill
-            ) {
-                if (!openAutofillSettings(context)) onMessage("This device doesn't offer autofill settings")
+            CardGroup {
+                SettingRow(
+                    "Fill logins in other apps",
+                    if (autofillEnabled) "On" else "Off",
+                    icon = TazIcons.Autofill
+                ) {
+                    if (!openAutofillSettings(context)) onMessage("This device doesn't offer autofill settings")
+                }
             }
+
             Text(
                 text = if (autofillEnabled) {
                     "TAZ suggests your logins in apps and browsers and offers to save new ones. " +
@@ -340,71 +381,91 @@ fun SettingsScreen(
             )
 
             SectionLabel("Passwords")
-            SettingRow("Password health", null, icon = TazIcons.Shield) { onOpenPasswordHealth() }
-            RowDivider()
-            SettingRow("Two-factor codes", null, icon = TazIcons.Timer) { onOpenCodes() }
-            RowDivider()
-            SettingRow("Login categories", null, icon = TazIcons.Category) { onOpenCategories() }
+            CardGroup {
+                SettingRow("Password health", null, icon = TazIcons.Shield) { onOpenPasswordHealth() }
+                RowDivider()
+                SettingRow("Two-factor codes", null, icon = TazIcons.Timer) { onOpenCodes() }
+                RowDivider()
+                SettingRow("Login categories", null, icon = TazIcons.Category) { onOpenCategories() }
+            }
         }
 
         if (section == SettingsSection.ORGANISE) {
             SectionHeader(SettingsSection.ORGANISE) { section = null }
-            SettingRow("Tags", null, icon = TazIcons.Tag) { onOpenTags() }
-            RowDivider()
-            SettingRow("Trash", null, icon = TazIcons.Trash) { onOpenTrash() }
-            RowDivider()
-            SettingRow("Storage", "See what takes space and free some up", icon = TazIcons.Storage) { onOpenStorage() }
-            RowDivider()
-            SettingRow("Reminders", null, icon = TazIcons.Calendar) { dialog = SettingsDialog.RemindersChoice }
-            RowDivider()
-            SwitchRow(
-                title = "Move ticked items down",
-                subtitle = "In checklists, ticked items go below the ones still to do.",
-                checked = features.tickedToBottom,
-                enabled = true
-            ) { on -> scope.launch { featurePrefs.setTickedToBottom(on) } }
+            CardGroup {
+                SettingRow("Tags", null, icon = TazIcons.Tag) { onOpenTags() }
+                RowDivider()
+                SettingRow("Trash", null, icon = TazIcons.Trash) { onOpenTrash() }
+                RowDivider()
+                SettingRow("Storage", "See what takes space and free some up", icon = TazIcons.Storage) { onOpenStorage() }
+                RowDivider()
+                SettingRow("Reminders", null, icon = TazIcons.Calendar) { dialog = SettingsDialog.RemindersChoice }
+                RowDivider()
+                SwitchRow(
+                    title = "Move ticked items down",
+                    subtitle = "In checklists, ticked items go below the ones still to do.",
+                    checked = features.tickedToBottom,
+                    enabled = true
+                ) { on -> scope.launch { featurePrefs.setTickedToBottom(on) } }
+                RowDivider()
+                SwitchRow(
+                    title = "Search inside files",
+                    subtitle = "Reads PDFs, text files and English text in photos, only on this phone.",
+                    checked = features.searchInsideFiles,
+                    enabled = true
+                ) { on -> scope.launch { com.zero7goat.taz.features.files.data.FileTextIndexer.setEnabled(context, on) } }
+            }
         }
 
         if (section == SettingsSection.BACKUP) {
             SectionHeader(SettingsSection.BACKUP) { section = null }
             SectionLabel("Backup")
-            SettingRow("Move to a new phone", "A short guide", icon = TazIcons.Phone) { dialog = SettingsDialog.NewPhone }
-            RowDivider()
-            SettingRow("Back up to a file", null, enabled = !busy, icon = TazIcons.Backup) {
-                scope.launch {
-                    val unreadable = viewModel.prepareBackup()
-                    dialog = if (unreadable > 0) SettingsDialog.UnreadableLogins(unreadable) else SettingsDialog.BackupPassphrase
+            CardGroup {
+                SettingRow("Move to a new phone", "A short guide", icon = TazIcons.Phone) { dialog = SettingsDialog.NewPhone }
+                RowDivider()
+                SettingRow("Back up to a file", null, enabled = !busy, icon = TazIcons.Backup) {
+                    scope.launch {
+                        val unreadable = viewModel.prepareBackup()
+                        dialog = if (unreadable > 0) SettingsDialog.UnreadableLogins(unreadable) else SettingsDialog.BackupPassphrase
+                    }
                 }
-            }
-            RowDivider()
-            SettingRow("Restore from a file", null, enabled = !busy, icon = TazIcons.Restore) {
-                launchOrReport(onMessage) { pickRestore.launch(arrayOf("*/*")) }
-            }
-            RowDivider()
-            SettingRow(
-                "Automatic backups",
-                when (features.autoBackupFrequency) {
-                    AutoBackupFrequency.OFF -> "Off"
-                    AutoBackupFrequency.DAILY -> "Daily"
-                    AutoBackupFrequency.WEEKLY -> "Weekly"
-                },
-                icon = TazIcons.Calendar
-            ) { dialog = SettingsDialog.AutoBackup }
-            RowDivider()
-            SettingRow("Export to spreadsheet (.xlsx)", null, enabled = !busy, icon = TazIcons.File) { dialog = SettingsDialog.ExportInfo }
-            RowDivider()
-            SettingRow("Emergency sheet (PDF to print)", null, icon = TazIcons.Page) {
-                launchOrReport(onMessage) { createSheet.launch("TAZ emergency sheet.pdf") }
+                RowDivider()
+                SettingRow("Restore from a file", null, enabled = !busy, icon = TazIcons.Restore) {
+                    launchOrReport(onMessage) { pickRestore.launch(arrayOf("*/*")) }
+                }
+                RowDivider()
+                SettingRow("Test a backup", "Make sure it would restore", enabled = !busy, icon = TazIcons.Check) {
+                    launchOrReport(onMessage) { pickTest.launch(arrayOf("*/*")) }
+                }
+                RowDivider()
+                SettingRow(
+                    "Automatic backups",
+                    when (features.autoBackupFrequency) {
+                        AutoBackupFrequency.OFF -> "Off"
+                        AutoBackupFrequency.DAILY -> "Daily"
+                        AutoBackupFrequency.WEEKLY -> "Weekly"
+                    },
+                    icon = TazIcons.Calendar
+                ) { dialog = SettingsDialog.AutoBackup }
+                RowDivider()
+                SettingRow("Export to spreadsheet (.xlsx)", null, enabled = !busy, icon = TazIcons.File) { dialog = SettingsDialog.ExportInfo }
+                RowDivider()
+                SettingRow("Emergency sheet (PDF to print)", null, icon = TazIcons.Page) {
+                    launchOrReport(onMessage) { createSheet.launch("TAZ emergency sheet.pdf") }
+                }
             }
 
             SectionLabel("Move logins")
-            SettingRow("Import from another app", null, enabled = !busy, icon = TazIcons.Import) { dialog = SettingsDialog.ImportInfo }
-            RowDivider()
-            SettingRow("Import from Google Authenticator", null, enabled = !busy, icon = TazIcons.Timer) { dialog = SettingsDialog.AuthenticatorImport }
-            RowDivider()
-            SettingRow("Export logins to CSV", null, enabled = !busy, icon = TazIcons.Export) { dialog = SettingsDialog.ExportCsv }
-            RowDivider()
-            SettingRow("Receive a login from another phone", null, enabled = !busy, icon = TazIcons.QrScan) { dialog = SettingsDialog.ReceiveLogin }
+            CardGroup {
+                SettingRow("Import from another app", null, enabled = !busy, icon = TazIcons.Import) { dialog = SettingsDialog.ImportInfo }
+                RowDivider()
+                SettingRow("Import from Google Authenticator", null, enabled = !busy, icon = TazIcons.Timer) { dialog = SettingsDialog.AuthenticatorImport }
+                RowDivider()
+                SettingRow("Export logins to CSV", null, enabled = !busy, icon = TazIcons.Export) { dialog = SettingsDialog.ExportCsv }
+                RowDivider()
+                SettingRow("Receive a login from another phone", null, enabled = !busy, icon = TazIcons.QrScan) { dialog = SettingsDialog.ReceiveLogin }
+            }
+
             Text(
                 text = "Backups are encrypted with a passphrase you choose and saved only where you pick. Nothing is " +
                     "uploaded or backed up automatically. Spreadsheet exports are not encrypted and never include passwords.",
@@ -514,6 +575,49 @@ fun SettingsScreen(
                 dialog = null
             }
         )
+        SettingsDialog.TestBackup -> TestBackupDialog(
+            passphrase = viewModel.passphrase,
+            onTest = {
+                dialog = null
+                viewModel.startBackupTest()
+            },
+            onDismiss = {
+                viewModel.cancelRestore()
+                dialog = null
+            }
+        )
+        SettingsDialog.Checkup -> SecurityCheckupDialog(
+            items = remember(lockEnabled, settings, features) {
+                com.zero7goat.taz.core.security.SecurityCheckup.items(lockEnabled, settings, features, System.currentTimeMillis())
+            },
+            onOpen = { topic ->
+                dialog = when (topic) {
+                    com.zero7goat.taz.core.security.CheckupItem.Topic.APP_LOCK -> if (lockEnabled) SettingsDialog.LockOptions else SettingsDialog.SetPasscode
+                    com.zero7goat.taz.core.security.CheckupItem.Topic.AUTO_LOCK -> SettingsDialog.AutoLock
+                    com.zero7goat.taz.core.security.CheckupItem.Topic.BACKUP -> {
+                        section = SettingsSection.BACKUP
+                        null
+                    }
+                    // Both are right here on this page.
+                    com.zero7goat.taz.core.security.CheckupItem.Topic.HIDE, com.zero7goat.taz.core.security.CheckupItem.Topic.WIDGETS -> null
+                }
+            },
+            onPasswordHealth = {
+                dialog = null
+                onOpenPasswordHealth()
+            },
+            onDismiss = { dialog = null }
+        )
+        SettingsDialog.History -> UnlockHistoryDialog(
+            events = remember(features.unlockHistory) { com.zero7goat.taz.core.security.UnlockHistory.parse(features.unlockHistory) },
+            onClear = { scope.launch { featurePrefs.setUnlockHistory { "" } } },
+            onDismiss = { dialog = null }
+        )
+        SettingsDialog.AccentColour -> AccentDialog(
+            selected = features.accent,
+            onSelect = { key -> scope.launch { featurePrefs.setAccent(key) } },
+            onDismiss = { dialog = null }
+        )
         SettingsDialog.NewPhone -> NewPhoneGuideDialog(
             onBackUp = {
                 dialog = null
@@ -618,22 +722,12 @@ private fun launchOrReport(onMessage: (String) -> Unit, launch: () -> Unit) {
 }
 
 @Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text = text.uppercase(),
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 6.dp),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
-    )
-}
+private fun SectionLabel(text: String) = GroupLabel(text)
 
 @Composable
-private fun RowDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(start = 20.dp),
-        color = MaterialTheme.colorScheme.outlineVariant
-    )
-}
+private fun RowDivider(inset: androidx.compose.ui.unit.Dp = 16.dp) = CardLine(inset)
+
+private const val SHORT_VALUE = 18
 
 @Composable
 private fun SettingRow(
@@ -649,7 +743,7 @@ private fun SettingRow(
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
@@ -661,13 +755,20 @@ private fun SettingRow(
             )
             Spacer(Modifier.size(16.dp))
         }
-        Text(
-            text = title,
-            modifier = Modifier.weight(1f),
-            color = textColor,
-            style = MaterialTheme.typography.bodyLarge
-        )
-        if (value != null) {
+        // A short value sits at the end of the row. A sentence goes under the title, so neither gets squeezed.
+        val below = value != null && value.length > SHORT_VALUE
+        Column(Modifier.weight(1f)) {
+            Text(text = title, color = textColor, style = MaterialTheme.typography.bodyLarge)
+            if (below) {
+                Text(
+                    text = value.orEmpty(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+        if (value != null && !below) {
+            Spacer(Modifier.size(12.dp))
             Text(
                 text = value,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f),
@@ -700,10 +801,10 @@ private fun SwitchRow(
             .heightIn(min = 56.dp)
             // The whole row is one switch for touch and screen readers (the Switch itself is display only).
             .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(
                 text = title,
                 color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
@@ -723,8 +824,8 @@ private fun SwitchRow(
 
 /** The groups of the Settings page. Each opens its own short page. */
 private enum class SettingsSection(val title: String, val summary: String, val icon: ImageVector) {
-    SECURITY("Security", "App lock, biometrics, duress passcode", TazIcons.Lock),
-    APPEARANCE("Appearance", "Theme, font, text size", TazIcons.Palette),
+    SECURITY("Security", "Check-up, app lock, biometrics", TazIcons.Lock),
+    APPEARANCE("Appearance", "Theme, colour, font, text size", TazIcons.Palette),
     PASSWORDS("Passwords and autofill", "Autofill, password health, two-factor codes", TazIcons.Key),
     BACKUP("Backup and transfer", "Backups, import and export", TazIcons.Backup),
     ORGANISE("Organise", "Tags, trash, storage, reminders, checklists", TazIcons.Tag)
@@ -733,8 +834,8 @@ private enum class SettingsSection(val title: String, val summary: String, val i
 /** The first page of Settings: one row per group. */
 @Composable
 private fun SettingsOverview(lockEnabled: Boolean, autofillEnabled: Boolean, onOpen: (SettingsSection) -> Unit) {
-    Spacer(Modifier.height(8.dp))
     SettingsSection.entries.forEach { section ->
+        if (section.ordinal > 0) CardLine(68.dp)
         val status = when (section) {
             SettingsSection.SECURITY -> if (lockEnabled) "App lock on" else "App lock off"
             SettingsSection.PASSWORDS -> if (autofillEnabled) "Autofill on" else null
@@ -745,18 +846,11 @@ private fun SettingsOverview(lockEnabled: Boolean, autofillEnabled: Boolean, onO
                 .fillMaxWidth()
                 .clickable { onOpen(section) }
                 .heightIn(min = 72.dp)
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            androidx.compose.foundation.layout.Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(MaterialTheme.colorScheme.secondaryContainer, androidx.compose.foundation.shape.RoundedCornerShape(13.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(section.icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            }
-            Spacer(Modifier.size(16.dp))
+            IconBadge(section.icon, container = MaterialTheme.colorScheme.primaryContainer, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.size(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(section.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
                 Text(
@@ -772,19 +866,4 @@ private fun SettingsOverview(lockEnabled: Boolean, autofillEnabled: Boolean, onO
 
 /** The top of a Settings group: a back arrow and the group's name. */
 @Composable
-private fun SectionHeader(section: SettingsSection, onBack: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 72.dp)
-            .padding(start = 4.dp, end = 16.dp, top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        androidx.compose.material3.IconButton(onClick = onBack) { Icon(TazIcons.ArrowBack, contentDescription = "Back to Settings") }
-        Text(
-            text = section.title,
-            color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
-        )
-    }
-}
+private fun SectionHeader(section: SettingsSection, onBack: () -> Unit) = SubPageBar(section.title, onBack)

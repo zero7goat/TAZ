@@ -26,7 +26,10 @@ import kotlinx.coroutines.flow.flowOf
 import com.zero7goat.taz.features.notes.data.NoteEntity
 import com.zero7goat.taz.features.notes.data.NoteImageStore
 import com.zero7goat.taz.features.notes.data.NoteRepository
+import com.zero7goat.taz.features.notes.domain.Journal
+import com.zero7goat.taz.features.notes.domain.NoteJoin
 import com.zero7goat.taz.features.notes.domain.NoteSearch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -66,7 +69,9 @@ data class NotesUiState(
     /** Tags of each note, by id. */
     val tags: Map<String, List<Tag>> = emptyMap(),
     /** How many notes sit directly in each folder (null = top level), for folder cards. */
-    val itemsByFolder: Map<String?, Int> = emptyMap()
+    val itemsByFolder: Map<String?, Int> = emptyMap(),
+    /** The line under each shown note's title, by id. */
+    val previews: Map<String, com.zero7goat.taz.features.notes.domain.NotePreview> = emptyMap()
 )
 
 /** The note currently open in the editor. [noteId] is null when no editor is open. */
@@ -96,7 +101,9 @@ data class EditorUiState(
     /** The text or fields changed (not just pin, favorite or colour), so the edit time moves. */
     val contentDirty: Boolean = false,
     /** The note was created in this editor session. If it ends up blank, it is not kept. */
-    val startedNew: Boolean = false
+    val startedNew: Boolean = false,
+    /** Top-level folder this new note goes into when it is first saved; made if it is missing. */
+    val newFolderName: String? = null
 ) {
     val isBlank: Boolean
         get() = title.isBlank() && description.isBlank() && body.isBlank() &&
@@ -111,9 +118,21 @@ class NotesViewModel(
     tagRepository: TagRepository? = null,
     /** Runs several writes as one, so the list refreshes once (a database transaction in the app). */
     private val batch: suspend (suspend () -> Unit) -> Unit = { it() },
+    /** Copies tags and attachments of the notes in the first list to the second note. */
+    private val copyLinks: suspend (List<String>, String) -> Unit = { _, _ -> },
     /** Which locked folders are open; search and filter results leave out what the others hold. */
     folderAccess: Flow<FolderAccess> = flowOf(FolderAccess.OPEN)
 ) : ViewModel() {
+
+    // A drawing cut off when TAZ locked, by note. In memory only; it reopens with the note.
+    private var interruptedSketch: Triple<String?, SketchTarget, InterruptedSketch>? = null
+
+    internal fun keepInterruptedSketch(noteId: String?, target: SketchTarget, sketch: InterruptedSketch) {
+        interruptedSketch = Triple(noteId, target, sketch)
+    }
+
+    internal fun takeInterruptedSketch(noteId: String?): Pair<SketchTarget, InterruptedSketch>? =
+        interruptedSketch?.takeIf { it.first == noteId }?.let { interruptedSketch = null; it.second to it.third }
 
     private val tagsByNote: Flow<Map<String, List<Tag>>> =
         tagRepository?.observeTagsByItem(TagTarget.NOTE) ?: flowOf(emptyMap())
@@ -121,6 +140,15 @@ class NotesViewModel(
     init {
         // Images inserted into notes and later removed are cleaned up in the background.
         viewModelScope.launch { runCatching { repository.cleanupUnusedImages() } }
+        // A checklist ticked in a home-screen widget while this note is open here.
+        viewModelScope.launch {
+            com.zero7goat.taz.core.NoteWidget.changed.collect { id ->
+                editorLock.withLock {
+                    val stored = if (_editor.value.noteId == id) repository.getNote(id) else null
+                    if (stored != null) _editor.update { if (it.noteId == id && it.isLoaded && !it.isDirty) it.copy(body = stored.body) else it }
+                }
+            }
+        }
     }
 
     // ---------- list and folders ----------
@@ -135,6 +163,8 @@ class NotesViewModel(
         ListFilters(text, onlyFavorites, folderId, archive)
     }
 
+    private val previews = com.zero7goat.taz.features.notes.domain.NotePreviews()
+
     val uiState: StateFlow<NotesUiState> = combine(
         repository.observeNotes(),
         folderRepository.observeFolders(FolderModule.NOTES),
@@ -147,7 +177,8 @@ class NotesViewModel(
             notes = state.notes.filter { !access.hides(state.allFolders, it.folderId) },
             folders = state.folders.filter { !access.hides(state.allFolders, it.parentId) }
         )
-    }.flowOn(Dispatchers.Default)
+    }.map { state -> state.copy(previews = previews.of(state.notes, state.query)) }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NotesUiState())
 
     /**
@@ -294,6 +325,106 @@ class NotesViewModel(
         return if (folderRepository.getFolders(FolderModule.NOTES).any { it.id == id }) id else null
     }
 
+    // ---------- merging, splitting and the journal ----------
+
+    /** What a new note starts with, by its id, until its editor opens. */
+    private val prepared = java.util.concurrent.ConcurrentHashMap<String, NewNoteStart>()
+
+    /** Gives the new note [id] a starting point. Call before opening its editor. */
+    fun prepareNew(id: String, start: NewNoteStart) {
+        prepared[id] = start
+    }
+
+    private suspend fun topLevelFolder(name: String): String =
+        folderRepository.getFolders(FolderModule.NOTES).firstOrNull { it.parentId == null && it.name.equals(name, ignoreCase = true) }?.id
+            ?: folderRepository.createFolder(FolderModule.NOTES, name, null).id
+
+    /** Every note that is not in the trash, by id, for the journal calendar. */
+    val allNotes: Flow<Map<String, NoteEntity>> = repository.observeNotes().map { list -> list.associateBy { it.id } }
+
+    /**
+     * Gets the journal entry of [day] ready to open and calls [onReady] with its id. An entry in the
+     * trash is brought back, since a day has only one.
+     */
+    fun openJournal(day: java.time.LocalDate, onReady: (id: String, restored: Boolean) -> Unit) {
+        viewModelScope.launch {
+            val id = Journal.idFor(day)
+            val existing = repository.getNote(id)
+            if (existing == null) prepareNew(id, NewNoteStart(title = journalTitle(day), folderName = Journal.FOLDER))
+            val trashed = existing?.deletedAt != null
+            if (trashed) repository.restoreNote(id)
+            onReady(id, trashed)
+        }
+    }
+
+    /**
+     * Joins [notes] into one new note, each under its own title, and moves the originals to the
+     * trash. [onDone] gets the new note's id, or null if a note's hidden fields can't be read
+     * (then nothing changes).
+     */
+    fun mergeNotes(notes: List<NoteEntity>, onDone: (String?) -> Unit) {
+        if (notes.size < 2) return
+        viewModelScope.launch {
+            val fields = ArrayList<CustomField>()
+            for (note in notes) {
+                when (val loaded = repository.loadFields(note.id)) {
+                    is NoteFieldsLoad.Ok -> fields += loaded.fields
+                    else -> { onDone(null); return@launch }
+                }
+            }
+            val id = java.util.UUID.randomUUID().toString()
+            val body = NoteJoin.merge(notes.map { note -> note.title to listOf(note.description, note.body).filter { it.isNotBlank() }.joinToString("\n") })
+            val done = try {
+                val sealed = fields.map { CustomField(java.util.UUID.randomUUID().toString(), it.label, it.type, it.value, it.isHidden) }
+                batch {
+                    repository.save(
+                        NoteEntity(
+                            id = id, folderId = notes.first().folderId, title = notes.first().title, description = "", body = body,
+                            createdAt = 0L, updatedAt = 0L, isFavorite = notes.any { it.isFavorite }, isPinned = notes.any { it.isPinned },
+                            colorIndex = notes.first().colorIndex
+                        ),
+                        fields = sealed
+                    )
+                    notes.mapNotNull { it.remindAt }.minOrNull()?.let { repository.setReminder(id, it) }
+                    copyLinks(notes.map { it.id }, id)
+                    notes.forEach { repository.deleteNote(it.id) }
+                }
+                true
+            } catch (e: FieldCipherException) {
+                false
+            }
+            onDone(id.takeIf { done })
+        }
+    }
+
+    /** Undoes [mergeNotes]: the originals come back and the merged note goes to the trash. */
+    fun undoMerge(mergedId: String, originals: List<String>) {
+        viewModelScope.launch {
+            batch {
+                originals.forEach { repository.restoreNote(it) }
+                repository.deleteNote(mergedId)
+            }
+        }
+    }
+
+    /** Stores the second half of the open note as a note of its own next to it, just as protected. */
+    fun addSplit(id: String, title: String, body: String, onSaved: () -> Unit) {
+        viewModelScope.launch {
+            editorLock.withLock {
+                val open = _editor.value
+                repository.save(
+                    NoteEntity(
+                        id = id, folderId = open.folderId, title = title, description = "", body = body,
+                        createdAt = 0L, updatedAt = 0L, isFavorite = false, isPinned = false, colorIndex = open.colorIndex,
+                        isLocked = open.isLocked
+                    ),
+                    fields = null
+                )
+            }
+            onSaved()
+        }
+    }
+
     // ---------- editor ----------
 
     private val _editor = MutableStateFlow(EditorUiState())
@@ -335,12 +466,19 @@ class NotesViewModel(
                         isArchived = existing.archivedAt != null
                     )
                 } else {
+                    val start = prepared.remove(noteId)
                     EditorUiState(
                         noteId = noteId,
-                        folderId = effectiveFolderId(),
+                        folderId = if (start?.folderName != null) null else effectiveFolderId(),
+                        newFolderName = start?.folderName,
                         isLoaded = true,
                         isNewNote = true,
-                        startedNew = true
+                        startedNew = true,
+                        title = start?.title.orEmpty(),
+                        body = start?.body.orEmpty(),
+                        // Text brought in from elsewhere is kept even if nothing more is typed.
+                        isDirty = !start?.body.isNullOrBlank(),
+                        contentDirty = !start?.body.isNullOrBlank()
                     )
                 }
             }
@@ -495,12 +633,13 @@ class NotesViewModel(
         if (!draft.isLoaded || !draft.isDirty) return
         if (draft.isNewNote && draft.isBlank) return // never save an empty new note
         val touch = draft.contentDirty || draft.isNewNote
+        val folderId = if (draft.isNewNote && draft.newFolderName != null) topLevelFolder(draft.newFolderName) else draft.folderId
 
         val saved = try {
             repository.save(
                 NoteEntity(
                     id = id,
-                    folderId = draft.folderId,
+                    folderId = folderId,
                     title = draft.title,
                     description = draft.description,
                     body = draft.body,
@@ -518,7 +657,7 @@ class NotesViewModel(
             // The key is unavailable: save the note itself and keep the stored fields as they were.
             repository.save(
                 NoteEntity(
-                    id = id, folderId = draft.folderId, title = draft.title, description = draft.description,
+                    id = id, folderId = folderId, title = draft.title, description = draft.description,
                     body = draft.body, createdAt = draft.createdAt, updatedAt = 0L, isFavorite = draft.isFavorite,
                     isPinned = draft.isPinned, colorIndex = draft.colorIndex
                 ),
@@ -527,7 +666,7 @@ class NotesViewModel(
             )
         }
         _editor.update {
-            if (it.noteId == id) it.copy(isNewNote = false, isDirty = false, contentDirty = false, createdAt = saved.createdAt) else it
+            if (it.noteId == id) it.copy(isNewNote = false, isDirty = false, contentDirty = false, createdAt = saved.createdAt, folderId = folderId) else it
         }
     }
 
@@ -546,6 +685,14 @@ class NotesViewModel(
                         images,
                         TagRepository(database.tagDao()),
                         batch = { block -> database.withTransaction { block() } },
+                        copyLinks = { from, to ->
+                            val tags = TagRepository(database.tagDao())
+                            val links = tags.observeTagsByItem(TagTarget.NOTE).first()
+                            tags.setItemTags(TagTarget.NOTE, to, from.flatMap { links[it].orEmpty() }.map { it.id }.toSet())
+                            val owner = com.zero7goat.taz.core.database.AttachmentOwner.NOTE.key
+                            database.attachmentDao().getAll().filter { it.itemType == owner && it.itemId in from }.distinctBy { it.fileId }
+                                .forEach { database.attachmentDao().upsert(it.copy(itemId = to)) }
+                        },
                         folderAccess = com.zero7goat.taz.core.AppContainer.lockManager(appContext).folderAccess()
                     ) as T
                 }
@@ -553,6 +700,12 @@ class NotesViewModel(
         }
     }
 }
+
+/** What a new note starts with: text shared to TAZ, or the title and folder of a journal entry. */
+data class NewNoteStart(val title: String = "", val body: String = "", val folderName: String? = null)
+
+internal fun journalTitle(day: java.time.LocalDate): String =
+    day.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL))
 
 /** A note as links see it. */
 data class LinkableNote(val id: String, val title: String, val hidden: Boolean, val linksTo: Set<String>)

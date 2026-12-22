@@ -49,7 +49,9 @@ class AppLockManager(
     /** How many wrong passcodes in a row erase everything; 0 = never. */
     private val wipeAfterAttempts: suspend () -> Int = { 0 },
     /** Erases all TAZ data (see AppReset). */
-    private val onWipe: suspend () -> Unit = {}
+    private val onWipe: suspend () -> Unit = {},
+    /** Told about every unlock and every wrong passcode on the lock screen (see UnlockHistory). */
+    private val onUnlockEvent: (UnlockEvent) -> Unit = {}
 ) {
 
     private val _state = MutableStateFlow(LockState.Loading)
@@ -172,6 +174,7 @@ class AppLockManager(
         if (hasPasscode.value) {
             VaultMode.enter(decoy = false)
             markUnlocked()
+            onUnlockEvent(UnlockEvent(UnlockEvent.Kind.BIOMETRIC, wallClock()))
             reportFailedUnlocks()
         }
     }
@@ -186,6 +189,7 @@ class AppLockManager(
             // Switch vaults before anything is shown, so no frame of the other vault appears.
             VaultMode.enter(decoy = result == UnlockResult.Decoy)
             markUnlocked()
+            onUnlockEvent(UnlockEvent(if (result == UnlockResult.Decoy) UnlockEvent.Kind.DECOY else UnlockEvent.Kind.PASSCODE, wallClock()))
             if (result == UnlockResult.Success) reportFailedUnlocks()
         }
         return result
@@ -259,7 +263,10 @@ class AppLockManager(
                             }
                             val delay = LockoutPolicy.delayMillis(count)
                             store.writeFailures(count, if (delay > 0) now + delay else 0L)
-                            if (fromLockScreen) store.addFailedUnlock(now)
+                            if (fromLockScreen) {
+                                store.addFailedUnlock(now)
+                                onUnlockEvent(UnlockEvent(UnlockEvent.Kind.WRONG, now))
+                            }
                             if (delay > 0) {
                                 UnlockResult.LockedOut(delay)
                             } else {

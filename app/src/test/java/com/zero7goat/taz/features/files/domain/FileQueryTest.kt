@@ -46,6 +46,15 @@ class FileQueryTest {
     private fun FileSelection.names() = files.map { it.displayName }
 
     @Test
+    fun searchFindsFilesByTheWordsInsideThem() {
+        val files = listOf(file("1", "scan.pdf"), file("2", "other.pdf"), file("3", "notes.txt", folderId = "f-tax"))
+        val result = selectFiles(files, folders, FilesQuery(text = "marmalade"), now, utc, foundInside = setOf("1", "3"))
+        assertEquals(listOf("notes.txt", "scan.pdf"), result.names())
+        // Nothing typed: what was found inside plays no part in browsing.
+        assertEquals(listOf("other.pdf", "scan.pdf"), selectFiles(files, folders, FilesQuery(), now, utc, foundInside = setOf("3")).names())
+    }
+
+    @Test
     fun browsingTheTopLevelShowsTopLevelFilesAndFolders() {
         val files = listOf(file("1", "b.txt"), file("2", "A.txt"), file("3", "c.txt", folderId = "f-work"))
         val result = select(files)

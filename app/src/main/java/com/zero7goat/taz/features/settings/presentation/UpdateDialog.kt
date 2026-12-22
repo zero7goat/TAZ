@@ -191,7 +191,7 @@ private fun AvailableView(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(scheme.surfaceContainerHigh, RoundedCornerShape(18.dp))
+                .background(scheme.surfaceVariant, RoundedCornerShape(18.dp))
                 .heightIn(max = 300.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),

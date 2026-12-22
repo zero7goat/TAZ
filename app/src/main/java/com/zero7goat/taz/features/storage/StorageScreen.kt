@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -46,13 +45,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.zero7goat.taz.core.ui.CardGroup
+import com.zero7goat.taz.core.ui.CardLine
+import com.zero7goat.taz.core.ui.CardPanel
+import com.zero7goat.taz.core.ui.GroupLabel
+import com.zero7goat.taz.core.ui.PageSpacing
+import com.zero7goat.taz.core.ui.SubPageBar
 import com.zero7goat.taz.core.database.FolderModule
 import com.zero7goat.taz.core.database.TazDatabase
 import com.zero7goat.taz.core.storage.FileAccess
 import com.zero7goat.taz.core.storage.ShareStaging
 import com.zero7goat.taz.core.storage.VaultPaths
 import com.zero7goat.taz.core.ui.LocalSnackbar
-import com.zero7goat.taz.core.ui.ScreenHeader
 import com.zero7goat.taz.core.ui.TazIcons
 import com.zero7goat.taz.core.ui.rememberFolderAccess
 import com.zero7goat.taz.features.files.data.FileEntity
@@ -60,6 +64,7 @@ import com.zero7goat.taz.features.files.domain.formatFileSize
 import com.zero7goat.taz.features.files.presentation.fileIconFor
 import com.zero7goat.taz.features.notes.data.NoteImageStore
 import com.zero7goat.taz.features.trash.data.TrashRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -162,113 +167,160 @@ fun StorageScreen(onClose: () -> Unit, onOpenFile: (String) -> Unit, onOpenTrash
     var duplicates by remember { mutableStateOf<List<List<FileEntity>>?>(null) }
     var lastScanFound by remember { mutableStateOf<Int?>(null) }
 
-    LaunchedEffect(refresh) { report = StorageMeter.measure(context) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(refresh) {
+        try {
+            report = StorageMeter.measure(context)
+            failed = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failed = report == null
+        }
+    }
+
+    /** Runs one clean-up at a time. Whatever happens, the buttons work again and the sizes are measured anew. */
+    fun cleanUp(work: suspend () -> String) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val message = try {
+                work()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "That didn't finish. Please try again."
+            } finally {
+                busy = false
+                refresh++
+            }
+            snackbar?.showSnackbar(message)
+        }
+    }
     BackHandler(onBack = onClose)
 
     Column(modifier = modifier.systemBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) { Icon(TazIcons.ChevronLeft, contentDescription = "Back") }
-        }
-        ScreenHeader("Storage")
+        SubPageBar("Storage", onClose)
         val r = report
         if (r == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (!failed) CircularProgressIndicator() else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("The storage couldn't be measured.")
+                    TextButton(onClick = { failed = false; refresh++ }) { Text("Try again") }
+                }
+            }
             return@Column
         }
         Column(
-            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())
         ) {
-            Text(
-                "TAZ uses ${formatFileSize(r.totalBytes)} on this phone. ${formatFileSize(r.freeBytes)} free.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-            UsageBar(r)
-            Legend(FilesColor, "Files", "${r.fileCount} · ${formatFileSize(r.filesBytes)}")
-            Legend(ImagesColor, "Note images and sketches", "${r.imageCount} · ${formatFileSize(r.imagesBytes)}")
-            Legend(TrashColor, "Files in the trash", "${r.trashFileCount} · ${formatFileSize(r.trashBytes)}")
-            Legend(OtherColor, "Notes, logins and temporary files", formatFileSize(r.databaseBytes + r.tempBytes))
+            CardPanel(Modifier.padding(horizontal = PageSpacing.edge)) {
+                Text(formatFileSize(r.totalBytes), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "used by TAZ. ${formatFileSize(r.freeBytes)} free on this phone.",
+                    modifier = Modifier.padding(bottom = 14.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                UsageBar(r)
+                Spacer(Modifier.height(6.dp))
+                Legend(FilesColor, "Files", "${r.fileCount} · ${formatFileSize(r.filesBytes)}")
+                Legend(ImagesColor, "Note images and sketches", "${r.imageCount} · ${formatFileSize(r.imagesBytes)}")
+                Legend(TrashColor, "Files in the trash", "${r.trashFileCount} · ${formatFileSize(r.trashBytes)}")
+                Legend(OtherColor, "Notes, logins and temporary files", formatFileSize(r.databaseBytes + r.tempBytes))
+            }
 
-            Text("Free up space", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-            CleanupRow(
-                icon = TazIcons.Trash,
-                title = "Empty the trash",
-                detail = when {
-                    r.trashItemCount == 0 -> "Nothing to remove"
-                    r.trashBytes > 0 -> "${if (r.trashItemCount == 1) "1 item" else "${r.trashItemCount} items"} · frees ${formatFileSize(r.trashBytes)}. Can't be undone."
-                    else -> if (r.trashItemCount == 1) "1 item. Can't be undone." else "${r.trashItemCount} items. Can't be undone."
-                },
-                action = "Empty",
-                enabled = r.trashItemCount > 0 && !busy,
-                onAction = { confirmEmptyTrash = true },
-                onOpen = onOpenTrash
-            )
-            CleanupRow(
-                icon = TazIcons.Image,
-                title = "Unused note images",
-                detail = if (r.unusedImageNames.isEmpty()) "None" else "${r.unusedImageNames.size} no longer in any note · ${formatFileSize(r.unusedImagesBytes)}",
-                action = "Remove",
-                enabled = r.unusedImageNames.isNotEmpty() && !busy,
-                onAction = {
-                    busy = true
-                    scope.launch {
-                        withContext(Dispatchers.IO) { NoteImageStore(VaultPaths.root(context.applicationContext)).delete(r.unusedImageNames) }
-                        busy = false
-                        refresh++
-                        snackbar?.showSnackbar("Freed ${formatFileSize(r.unusedImagesBytes)}")
-                    }
-                }
-            )
-            CleanupRow(
-                icon = TazIcons.Restore,
-                title = "Temporary files",
-                detail = if (r.tempBytes == 0L) "None" else "Copies made to open or share files · ${formatFileSize(r.tempBytes)}",
-                action = "Clear",
-                enabled = r.tempBytes > 0 && !busy,
-                onAction = {
-                    busy = true
-                    scope.launch {
-                        withContext(Dispatchers.IO) {
-                            FileAccess.clearViewCache(context.applicationContext)
-                            ShareStaging.clear(context.applicationContext)
+            GroupLabel("Free up space")
+            CardGroup {
+                CleanupRow(
+                    icon = TazIcons.Trash,
+                    title = "Empty the trash",
+                    detail = when {
+                        r.trashItemCount == 0 -> "Nothing to remove"
+                        r.trashBytes > 0 -> "${if (r.trashItemCount == 1) "1 item" else "${r.trashItemCount} items"} · frees ${formatFileSize(r.trashBytes)}. Can't be undone."
+                        else -> if (r.trashItemCount == 1) "1 item. Can't be undone." else "${r.trashItemCount} items. Can't be undone."
+                    },
+                    action = "Empty",
+                    enabled = r.trashItemCount > 0 && !busy,
+                    onAction = { confirmEmptyTrash = true },
+                    onOpen = onOpenTrash
+                )
+                CardLine(54.dp)
+                CleanupRow(
+                    icon = TazIcons.Image,
+                    title = "Unused note images",
+                    detail = if (r.unusedImageNames.isEmpty()) "None" else "${r.unusedImageNames.size} no longer in any note · ${formatFileSize(r.unusedImagesBytes)}",
+                    action = "Remove",
+                    enabled = r.unusedImageNames.isNotEmpty() && !busy,
+                    onAction = {
+                        cleanUp {
+                            withContext(Dispatchers.IO) { NoteImageStore(VaultPaths.root(context.applicationContext)).delete(r.unusedImageNames) }
+                            "Freed ${formatFileSize(r.unusedImagesBytes)}"
                         }
-                        busy = false
-                        refresh++
-                        snackbar?.showSnackbar("Temporary files cleared")
                     }
-                }
-            )
+                )
+                CardLine(54.dp)
+                CleanupRow(
+                    icon = TazIcons.Restore,
+                    title = "Temporary files",
+                    detail = if (r.tempBytes == 0L) "None" else "Copies made to open or share files · ${formatFileSize(r.tempBytes)}",
+                    action = "Clear",
+                    enabled = r.tempBytes > 0 && !busy,
+                    onAction = {
+                        cleanUp {
+                            withContext(Dispatchers.IO) {
+                                FileAccess.clearViewCache(context.applicationContext)
+                                ShareStaging.clear(context.applicationContext)
+                            }
+                            "Temporary files cleared"
+                        }
+                    }
+                )
 
-            CleanupRow(
-                icon = TazIcons.Copy,
-                title = "Duplicate files",
-                detail = when {
-                    scanning -> "Comparing files\u2026"
-                    lastScanFound == 0 -> "No duplicates found"
-                    else -> "Find files stored more than once"
-                },
-                action = "Find",
-                enabled = !scanning && !busy && r.fileCount > 1,
-                onAction = {
-                    scanning = true
-                    scope.launch {
-                        // Files in locked folders that are not open are left out.
-                        val visible = r.activeFiles.filter { !access.hides(folders, it.folderId) }
-                        val found = DuplicateScanner.scan(context, visible)
-                        scanning = false
-                        lastScanFound = found.size
-                        if (found.isEmpty()) snackbar?.showSnackbar("No duplicates found") else duplicates = found
+                CardLine(54.dp)
+                CleanupRow(
+                    icon = TazIcons.Copy,
+                    title = "Duplicate files",
+                    detail = when {
+                        scanning -> "Comparing files\u2026"
+                        lastScanFound == 0 -> "No duplicates found"
+                        else -> "Find files stored more than once"
+                    },
+                    action = "Find",
+                    enabled = !scanning && !busy && r.fileCount > 1,
+                    onAction = {
+                        scanning = true
+                        scope.launch {
+                            // Files in locked folders that are not open are left out.
+                            val visible = r.activeFiles.filter { !access.hides(folders, it.folderId) }
+                            val found = try {
+                                DuplicateScanner.scan(context, visible)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                null
+                            } finally {
+                                scanning = false
+                            }
+                            if (found == null) {
+                                snackbar?.showSnackbar("The files couldn't be compared. Please try again.")
+                                return@launch
+                            }
+                            lastScanFound = found.size
+                            if (found.isEmpty()) snackbar?.showSnackbar("No duplicates found") else duplicates = found
+                        }
                     }
-                }
-            )
+                )
+            }
 
             if (r.biggest.isNotEmpty()) {
-                Text("Biggest files", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-                r.biggest.forEach { file ->
-                    val hidden = access.hides(folders, file.folderId)
-                    BigFileRow(file, hidden, onOpen = { onOpenFile(file.id) })
+                GroupLabel("Biggest files")
+                CardGroup {
+                    r.biggest.forEachIndexed { index, file ->
+                        if (index > 0) CardLine(66.dp)
+                        val hidden = access.hides(folders, file.folderId)
+                        BigFileRow(file, hidden, onOpen = { onOpenFile(file.id) })
+                    }
                 }
             }
             Spacer(Modifier.height(32.dp))
@@ -280,13 +332,10 @@ fun StorageScreen(onClose: () -> Unit, onOpenFile: (String) -> Unit, onOpenTrash
             groups = groups,
             onConfirm = { chosen ->
                 duplicates = null
-                busy = true
-                scope.launch {
+                cleanUp {
                     withContext(Dispatchers.IO) { DuplicateScanner.moveToTrash(context, chosen) }
-                    busy = false
                     lastScanFound = null
-                    refresh++
-                    snackbar?.showSnackbar(if (chosen.size == 1) "1 copy moved to the trash" else "${chosen.size} copies moved to the trash")
+                    if (chosen.size == 1) "1 copy moved to the trash" else "${chosen.size} copies moved to the trash"
                 }
             },
             onDismiss = { duplicates = null }
@@ -301,12 +350,9 @@ fun StorageScreen(onClose: () -> Unit, onOpenFile: (String) -> Unit, onOpenTrash
             confirmButton = {
                 TextButton(onClick = {
                     confirmEmptyTrash = false
-                    busy = true
-                    scope.launch {
+                    cleanUp {
                         val removed = TrashRepository.create(context).emptyTrash()
-                        busy = false
-                        refresh++
-                        snackbar?.showSnackbar(if (removed == 1) "1 item deleted for good" else "$removed items deleted for good")
+                        if (removed == 1) "1 item deleted for good" else "$removed items deleted for good"
                     }
                 }) { Text("Empty trash") }
             },
@@ -341,7 +387,7 @@ private fun UsageBar(r: StorageReport) {
 
 @Composable
 private fun Legend(color: Color, label: String, value: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(10.dp).background(color, CircleShape))
         Spacer(Modifier.size(10.dp))
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
@@ -363,10 +409,8 @@ private fun CleanupRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(scheme.surfaceContainerLow)
             .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
-            .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
+            .padding(start = 16.dp, top = 10.dp, bottom = 10.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
@@ -385,9 +429,8 @@ private fun BigFileRow(file: FileEntity, hidden: Boolean, onOpen: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
             .then(if (hidden) Modifier else Modifier.clickable(onClick = onOpen))
-            .padding(vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(36.dp).background(scheme.secondaryContainer, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {

@@ -59,7 +59,7 @@ private fun TazAppContent(settings: AppSettings, lock: AppLockManager) {
     val features by remember(appContext) { FeaturePrefs(appContext).settings }.collectAsStateWithLifecycle(FeatureSettings())
 
     CompositionLocalProvider(LocalDensity provides scaledDensity) {
-        TAZTheme(themeMode = settings.themeMode, fontFamily = AppFonts.familyFor(settings.fontKey), dynamicColor = features.dynamicColor) {
+        TAZTheme(themeMode = settings.themeMode, fontFamily = AppFonts.familyFor(settings.fontKey), dynamicColor = features.dynamicColor, accent = features.accent) {
             // The root Surface gives everything below it, the lock screen included, the theme's
             // background and content colour, so no icon can end up black on a dark background.
             Surface(

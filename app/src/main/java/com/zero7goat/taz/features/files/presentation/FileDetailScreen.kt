@@ -2,6 +2,9 @@ package com.zero7goat.taz.features.files.presentation
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.foundation.layout.width
+import com.zero7goat.taz.core.ui.CardPanel
+import com.zero7goat.taz.core.ui.PageSpacing
 import com.zero7goat.taz.core.AppContainer
 import com.zero7goat.taz.core.ui.ItemLockGate
 import com.zero7goat.taz.core.ui.itemLockKey
@@ -26,7 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -140,6 +142,25 @@ private fun DetailContent(file: FileEntity, viewModel: FilesViewModel, onClose: 
             else markupPhoto = decoded.bitmap.asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, false)
         }
     }
+    val fileText by remember(file.id) { viewModel.observeText(file.id) }.collectAsStateWithLifecycle(null)
+    val isZip = file.mimeType in ZipTypes || extensionOf(file.displayName) == "zip"
+    var tool by remember(file.id) { mutableStateOf<OpenTool?>(null) }
+    var pickingExpiry by remember { mutableStateOf(false) }
+    LaunchedEffect(viewModel) { viewModel.messages.collect { showMessage(it) } }
+    val onToolSaved: (FileEntity) -> Unit = { saved ->
+        tool = null
+        showMessage("Saved as \"${saved.displayName}\" next to this one")
+    }
+    when (tool) {
+        OpenTool.EDIT_IMAGE -> ImageEditScreen(file, viewModel, onSaved = onToolSaved, onDismiss = { tool = null })
+        OpenTool.SIGN -> SignPdfScreen(file, viewModel, onSaved = onToolSaved, onDismiss = { tool = null })
+        OpenTool.PAGES -> PdfPagesScreen(listOf(file), viewModel, onSaved = onToolSaved, onDismiss = { tool = null })
+        OpenTool.ZIP -> ZipContentsDialog(file, viewModel, onUnpack = { tool = null; viewModel.unzip(file, it) }, onDismiss = { tool = null })
+        null -> Unit
+    }
+    if (pickingExpiry) {
+        ExpiryPicker(file.expiresAt, onPicked = { viewModel.setExpiresAt(file, it); pickingExpiry = false }, onDismiss = { pickingExpiry = false })
+    }
     var playing by rememberSaveable(file.id) { mutableStateOf(false) }
     if (playing && playable && !isMissing) {
         MediaPlayerScreen(file, audioOnly = category == FileCategory.AUDIO, resolveBlob = viewModel::resolveBlob, onClose = { playing = false })
@@ -214,7 +235,7 @@ private fun DetailContent(file: FileEntity, viewModel: FilesViewModel, onClose: 
                     .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                BarButton(TazIcons.ChevronLeft, "Back", onClose)
+                BarButton(TazIcons.ArrowBack, "Back", onClose)
                 Spacer(Modifier.weight(1f))
                 BarButton(
                     icon = if (file.isFavorite) TazIcons.StarFilled else TazIcons.Star,
@@ -224,32 +245,28 @@ private fun DetailContent(file: FileEntity, viewModel: FilesViewModel, onClose: 
                 IconButton(onClick = { external(ExternalAction.SHARE) }, enabled = !isMissing) {
                     Icon(TazIcons.Share, contentDescription = "Share")
                 }
-                IconButton(onClick = { external(ExternalAction.OPEN) }, enabled = !isMissing) {
-                    Icon(TazIcons.OpenExternal, contentDescription = "Open in another app")
-                }
-                if (appLockOn) {
-                    IconButton(onClick = {
+                FileMoreMenu(
+                    canOpen = !isMissing,
+                    lockAvailable = appLockOn,
+                    isLocked = file.isLocked,
+                    canShrink = kind == PreviewKind.IMAGE && !isMissing && file.sizeBytes > 300_000,
+                    onOpenExternal = { external(ExternalAction.OPEN) },
+                    onShrink = { viewModel.makeSmaller(listOf(file)) },
+                    onToggleLock = {
                         viewModel.setLocked(file.id, !file.isLocked)
                         showMessage(if (file.isLocked) "Extra lock removed" else "TAZ will ask for your passcode before opening this file")
-                    }) {
-                        Icon(
-                            TazIcons.Lock,
-                            contentDescription = if (file.isLocked) "Stop asking for the passcode to open" else "Ask for the passcode to open",
-                            tint = if (file.isLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                BarButton(TazIcons.Trash, "Delete", onClick = { confirmDelete = true })
+                    },
+                    onDelete = { confirmDelete = true }
+                )
             }
 
             LazyColumn(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 20.dp),
-                contentPadding = PaddingValues(bottom = 32.dp)
+                    .weight(1f),
+                contentPadding = PaddingValues(start = PageSpacing.edge, end = PageSpacing.edge, bottom = 32.dp)
             ) {
                 item(key = "header") {
-                    Column(modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)) {
+                    Column(modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 16.dp)) {
                         Text(
                             text = file.displayName,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -264,37 +281,47 @@ private fun DetailContent(file: FileEntity, viewModel: FilesViewModel, onClose: 
                     }
                 }
                 previewItems(preview, file.displayName, pageWidthPx, onOpenViewer = { viewerOpen = true })
-                if (canMarkUp) {
-                    item(key = "markup") {
-                        androidx.compose.material3.FilledTonalButton(
-                            onClick = { startMarkup() },
-                            modifier = Modifier.padding(top = 12.dp)
-                        ) {
-                            Icon(TazIcons.Pen, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.size(8.dp))
-                            Text("Draw on it")
-                        }
+                val tools = buildList {
+                    if (canMarkUp) {
+                        add(FileTool("Draw on it", TazIcons.Pen) { startMarkup() })
+                        add(FileTool("Crop or hide", TazIcons.Crop) { tool = OpenTool.EDIT_IMAGE })
+                    }
+                    if (kind == PreviewKind.PDF && preview is PreviewState.Pdf) {
+                        add(FileTool("Sign", TazIcons.Pen) { tool = OpenTool.SIGN })
+                        add(FileTool("Pages", TazIcons.Rows) { tool = OpenTool.PAGES })
+                    }
+                    if (playable && !isMissing) add(FileTool(if (category == FileCategory.AUDIO) "Play" else "Play video", TazIcons.Play) { playing = true })
+                    if (isZip && !isMissing) add(FileTool("Look inside", TazIcons.Archive) { tool = OpenTool.ZIP })
+                }
+                if (tools.isNotEmpty()) {
+                    item(key = "tools") { FileToolRow(tools) }
+                    if (tools.size > 1) item(key = "tip") {
+                        com.zero7goat.taz.core.ui.OneTimeTip(
+                            "file_tools", "These tools fit this kind of file. They save a new copy and leave the original alone.",
+                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
                     }
                 }
-                if (playable && !isMissing) {
-                    item(key = "play") {
-                        androidx.compose.material3.FilledTonalButton(
-                            onClick = { playing = true },
-                            modifier = Modifier.padding(top = 12.dp)
-                        ) { Text(if (category == FileCategory.AUDIO) "Play" else "Play video") }
+                fileText?.let { text ->
+                    item(key = "text") {
+                        FileTextSection(text, onCopy = {
+                            com.zero7goat.taz.core.security.ClipboardGuard.copySensitive(context, text)
+                            showMessage("Text copied")
+                        })
                     }
                 }
                 item(key = "tags") {
-                    TagsSection(
+                    CardPanel(Modifier.padding(top = 16.dp)) {
+                        TagsSection(
                         tags = fileTags,
                         editable = true,
                         onEdit = { pickingTags = true },
                         onRemove = { tagsViewModel.removeTag(TagTarget.FILE, file.id, it.id) },
-                        modifier = Modifier.padding(top = 20.dp)
-                    )
+                        )
+                    }
                 }
                 item(key = "details") {
-                    DetailsSection(file = file, onEdit = { showEdit = true })
+                    DetailsSection(file = file, onEdit = { showEdit = true }, onSetExpiry = { pickingExpiry = true })
                 }
             }
         }
@@ -353,9 +380,8 @@ private fun DetailContent(file: FileEntity, viewModel: FilesViewModel, onClose: 
 }
 
 @Composable
-private fun DetailsSection(file: FileEntity, onEdit: () -> Unit) {
-    Column(modifier = Modifier.padding(top = 24.dp)) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+private fun DetailsSection(file: FileEntity, onEdit: () -> Unit, onSetExpiry: () -> Unit) {
+    CardPanel(Modifier.padding(top = 16.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -368,29 +394,22 @@ private fun DetailsSection(file: FileEntity, onEdit: () -> Unit) {
             )
             TextButton(onClick = onEdit) { Text("Edit") }
         }
-        DetailRow("Original name", file.originalName)
-        DetailRow("Type", "${file.mimeType} (${fileCategory(file.mimeType, file.displayName).label})")
+        if (file.originalName != file.displayName) DetailRow("Original name", file.originalName)
+        DetailRow("Type", extensionOf(file.displayName).uppercase().ifEmpty { fileCategory(file.mimeType, file.displayName).label })
         DetailRow("Size", formatFileSize(file.sizeBytes))
         DetailRow("Added", formatTimestamp(file.createdAt))
         if (file.updatedAt != file.createdAt) DetailRow("Details edited", formatTimestamp(file.updatedAt))
-        DetailRow("Keywords", keywordList(file.keywords).joinToString(", ").ifEmpty { "None" })
-        DetailRow("Description", file.description.ifBlank { "None" })
+        ExpiryRow(file.expiresAt, onSetExpiry)
+        keywordList(file.keywords).takeIf { it.isNotEmpty() }?.let { DetailRow("Keywords", it.joinToString(", ")) }
+        if (file.description.isNotBlank()) DetailRow("Description", file.description)
     }
 }
 
 @Composable
-private fun DetailRow(label: String, value: String) {
-    Column(modifier = Modifier.padding(vertical = 8.dp)) {
-        Text(
-            text = label,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.labelMedium
-        )
-        Text(
-            text = value,
-            color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.bodyLarge
-        )
+internal fun DetailRow(label: String, value: String, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface, modifier: Modifier = Modifier) {
+    Row(modifier = modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text(label, Modifier.width(112.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        Text(value, Modifier.weight(1f), color = color, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

@@ -39,24 +39,18 @@ object ReminderRules {
         if (days <= 0) return emptyList()
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val last = today.plusDays(days.toLong())
-        val format = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
         return logins.flatMap { login ->
             login.fields
                 .filter { (it.type == FieldType.DATE || it.type == FieldType.TEXT) && expiryWords.containsMatchIn(it.label) }
                 .mapNotNull { field ->
                     val date = parseExpiry(field.value) ?: return@mapNotNull null
                     if (date.isBefore(today) || date.isAfter(last)) return@mapNotNull null
-                    val inDays = ChronoUnit.DAYS.between(today, date)
                     ExpiringItem(
                         key = "exp:${login.id}:${field.id}:$date",
                         name = if (login.isLocked) "A locked item" else login.serviceName,
                         label = field.label.ifBlank { "Expiry" }.replaceFirstChar { it.uppercase() },
                         date = date,
-                        whenText = when (inDays) {
-                            0L -> "today"
-                            1L -> "tomorrow"
-                            else -> "on ${date.format(format)} (in $inDays days)"
-                        }
+                        whenText = whenText(today, date)
                     )
                 }
         }.sortedBy { it.date }
@@ -76,4 +70,33 @@ object ReminderRules {
     /** At most one "old passwords" reminder a month. */
     fun oldPasswordsKey(names: List<String>, now: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         "old:" + YearMonth.from(Instant.ofEpochMilli(now).atZone(zone)) + ":" + names.size
+}
+
+/** A stored file with an expiry date (UTC midnight of that day). [isPrivate] files are never named. */
+data class ExpiringFile(val id: String, val name: String, val expiresAt: Long, val isPrivate: Boolean)
+
+/** Files that run out within the next [days] days, including today. [days] 0 turns this off. */
+fun ReminderRules.expiringFiles(files: List<ExpiringFile>, now: Long, days: Int, zone: ZoneId = ZoneId.systemDefault()): List<ExpiringItem> {
+    if (days <= 0) return emptyList()
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    return files.mapNotNull { file ->
+        val date = expiryDate(file.expiresAt)
+        if (date.isBefore(today) || date.isAfter(today.plusDays(days.toLong()))) return@mapNotNull null
+        ExpiringItem(
+            key = "file-exp:${file.id}:$date",
+            name = if (file.isPrivate) "A locked file" else file.name,
+            label = "A document",
+            date = date,
+            whenText = whenText(today, date)
+        )
+    }.sortedBy { it.date }
+}
+
+/** The day an expiry timestamp stands for. Stored as UTC midnight, so it never shifts with the time zone. */
+fun expiryDate(expiresAt: Long): LocalDate = Instant.ofEpochMilli(expiresAt).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+
+internal fun whenText(today: LocalDate, date: LocalDate): String = when (val inDays = ChronoUnit.DAYS.between(today, date)) {
+    0L -> "today"
+    1L -> "tomorrow"
+    else -> "on ${date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))} (in $inDays days)"
 }

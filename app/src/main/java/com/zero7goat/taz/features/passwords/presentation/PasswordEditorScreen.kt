@@ -9,6 +9,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import com.zero7goat.taz.core.ui.CardLine
+import com.zero7goat.taz.core.ui.CardPanel
+import com.zero7goat.taz.core.ui.CardPlace
+import com.zero7goat.taz.core.ui.PageSpacing
 import com.zero7goat.taz.core.AppContainer
 import com.zero7goat.taz.core.transfer.SharedLogin
 import com.zero7goat.taz.core.transfer.ShareLoginQrDialog
@@ -278,7 +283,7 @@ private fun EditorContent(
                     .weight(1f)
                     .pointerInput(Unit) { detectTapGestures(onTap = { focusManager.clearFocus() }) }
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = PageSpacing.edge)
             ) {
                 val saved = editor.saved
                 val openUrl: (String) -> Unit = { url ->
@@ -296,7 +301,8 @@ private fun EditorContent(
                 ) { editing ->
                     Column {
                         if (editing || saved == null) {
-                            EditBody(
+                            CardPanel(Modifier.padding(top = 4.dp)) {
+                                EditBody(
                                 draft = draft,
                                 category = category,
                                 reveal = reveal,
@@ -309,7 +315,8 @@ private fun EditorContent(
                                 },
                                 onGenerateField = { id -> generatorTarget = id },
                                 onGenerateUsername = { suggestingUsername = true }
-                            )
+                                )
+                            }
                         } else {
                             ItemLockGate(locked = saved.isLocked, itemKey = itemLockKey("LOGIN", saved.id), title = saved.serviceName) {
                                 ViewBody(
@@ -343,28 +350,30 @@ private fun EditorContent(
                                     },
                                     onClearHistory = { viewModel.clearEditorHistory() },
                                     onShareQr = { sharingQr = true },
-                                    onChangeLook = { changingLook = true }
+                                    onChangeLook = { changingLook = true },
+                                    onFieldChange = { field -> viewModel.updateSavedFields(saved.fields.map { if (it.id == field.id) field else it }) }
                                 )
                             }
                         }
+                        CardPanel(Modifier.padding(top = 16.dp)) {
                         TagsSection(
                             tags = itemTags,
                             editable = true,
                             onEdit = { pickingTags = true },
                             onRemove = { tag -> tagsViewModel.removeTag(TagTarget.LOGIN, loginId, tag.id) },
-                            modifier = Modifier.padding(top = 20.dp)
                         )
                         if (!gated) AttachmentsSection(
                             owner = AttachmentOwner.LOGIN,
                             itemId = loginId,
                             onOpenFile = onOpenFile,
                             canAttach = saved != null,
-                            modifier = Modifier.padding(top = 16.dp)
+                            modifier = Modifier.padding(top = 8.dp)
                         )
+                        }
                         if (saved != null && !(editing)) {
                             Text(
                                 text = "Created ${formatTimestamp(saved.createdAt)}\nModified ${formatTimestamp(saved.updatedAt)}",
-                                modifier = Modifier.padding(top = 24.dp),
+                                modifier = Modifier.padding(top = 20.dp, start = 4.dp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -505,7 +514,7 @@ private fun EditorTopBar(
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        BarButton(TazIcons.ChevronLeft, "Back", onBack)
+        BarButton(TazIcons.ArrowBack, "Back", onBack)
         Spacer(Modifier.weight(1f))
         BarButton(
             icon = if (isFavorite) TazIcons.StarFilled else TazIcons.Star,
@@ -556,10 +565,14 @@ private fun ViewBody(
     onCopyOldPassword: (String) -> Unit,
     onShareQr: () -> Unit,
     onClearHistory: () -> Unit,
-    onChangeLook: () -> Unit = {}
+    onChangeLook: () -> Unit = {},
+    onFieldChange: (CustomField) -> Unit = {}
 ) {
-    Row(modifier = Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        LoginBadge(detail.serviceName, detail.icon, detail.color, category, size = 44.dp, modifier = Modifier.clip(CircleShape).clickable(onClickLabel = "Change icon and colour", onClick = onChangeLook))
+    var showingLarge by remember { mutableStateOf(false) }
+    var showingWifi by remember { mutableStateOf(false) }
+    if (showingLarge) LargePasswordDialog(detail.password, onDismiss = { showingLarge = false })
+    Row(modifier = Modifier.padding(top = 4.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        LoginBadge(detail.serviceName, detail.icon, detail.color, category, size = 52.dp, modifier = Modifier.clip(CircleShape).clickable(onClickLabel = "Change icon and colour", onClick = onChangeLook))
         Spacer(Modifier.size(14.dp))
         Column {
             Text(
@@ -575,56 +588,74 @@ private fun ViewBody(
         }
     }
 
-    // The login fields show for the Login category, and for any entry where they hold a value.
-    if (category.usesLoginFields || detail.username.isNotEmpty()) {
-        ViewField(label = "Username", value = detail.username.ifEmpty { "Not set" }) {
-            if (detail.username.isNotEmpty()) {
-                IconButton(onClick = onCopyUsername) {
-                    Icon(TazIcons.Copy, contentDescription = "Copy username", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+    if (category.key == Categories.CARD.key) {
+        val tint = com.zero7goat.taz.core.ui.lookColors(detail.color)?.first ?: MaterialTheme.colorScheme.primary
+        CardFace(detail.serviceName, detail.fields, tint, revealedFields, onToggleFieldReveal)
+    }
+    if (category.key == Categories.WIFI.key) {
+        val code = remember(detail) { com.zero7goat.taz.features.passwords.domain.WifiQr.textFor(detail.serviceName, detail.password, detail.fields) }
+        if (code != null) {
+            androidx.compose.material3.FilledTonalButton(onClick = { showingWifi = true }, modifier = Modifier.padding(top = 16.dp)) {
+                Icon(TazIcons.QrScan, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text("Show code to join")
             }
+            if (showingWifi) WifiQrDialog(detail.serviceName, code, onDismiss = { showingWifi = false })
         }
     }
-    if (category.usesLoginFields || detail.password.isNotEmpty()) {
-        ViewField(
-            label = "Password",
-            value = if (reveal) detail.password else HIDDEN_PASSWORD,
-            monospace = true
-        ) {
-            RevealButton(reveal = reveal, onToggle = onToggleReveal)
-            IconButton(onClick = onCopyPassword) {
-                Icon(TazIcons.Copy, contentDescription = "Copy password", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    // Everything about the login on one card, a line between each part.
+    val rows = buildList<@Composable () -> Unit> {
+        // The login fields show for the Login category, and for any entry where they hold a value.
+        if (category.usesLoginFields || detail.username.isNotEmpty()) add {
+            ViewField(label = "Username", value = detail.username.ifEmpty { "Not set" }) {
+                if (detail.username.isNotEmpty()) RowAction(TazIcons.Copy, "Copy username", onCopyUsername)
             }
         }
-    }
-    if (detail.websiteUrl.isNotBlank()) {
-        val openable = openableUrl(detail.websiteUrl)
-        ViewField(label = "Website", value = detail.websiteUrl) {
-            if (openable != null) {
-                IconButton(onClick = { onOpenWebsite(openable) }) {
-                    Icon(TazIcons.OpenExternal, contentDescription = "Open website", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+        if (category.usesLoginFields || detail.password.isNotEmpty()) add {
+            ViewField(label = "Password", value = if (reveal) detail.password else HIDDEN_PASSWORD, monospace = true) {
+                if (reveal && detail.password.isNotEmpty()) RowAction(TazIcons.TextTool, "Show large") { showingLarge = true }
+                RevealButton(reveal = reveal, onToggle = onToggleReveal)
+                RowAction(TazIcons.Copy, "Copy password", onCopyPassword)
             }
         }
+        if (detail.websiteUrl.isNotBlank()) add {
+            val openable = remember(detail.websiteUrl) { openableUrl(detail.websiteUrl) }
+            ViewField(label = "Website", value = detail.websiteUrl) {
+                if (openable != null) RowAction(TazIcons.OpenExternal, "Open website") { onOpenWebsite(openable) }
+            }
+        }
+        if (detail.fields.isNotEmpty()) add {
+            CustomFieldsView(
+                fields = detail.fields,
+                revealed = revealedFields,
+                onToggleReveal = onToggleFieldReveal,
+                onCopy = onCopyField,
+                onOpenUrl = onOpenWebsite,
+                onChange = onFieldChange
+            )
+        }
+        if (detail.notes.isNotBlank()) add { ViewField(label = "Notes", value = detail.notes) }
     }
-    if (detail.fields.isNotEmpty()) {
-        CustomFieldsView(
-            fields = detail.fields,
-            revealed = revealedFields,
-            onToggleReveal = onToggleFieldReveal,
-            onCopy = onCopyField,
-            onOpenUrl = onOpenWebsite
-        )
-    }
-    if (detail.notes.isNotBlank()) {
-        ViewField(label = "Notes", value = detail.notes)
+    if (rows.isNotEmpty()) {
+        Column(Modifier.padding(top = 16.dp).fillMaxWidth().clip(CardPlace.ONLY.shape).background(MaterialTheme.colorScheme.surface).padding(vertical = 4.dp)) {
+            rows.forEachIndexed { index, row ->
+                if (index > 0) CardLine()
+                row()
+            }
+        }
     }
     PasswordHistorySection(history = detail.history, onCopy = onCopyOldPassword, onClear = onClearHistory)
-    TextButton(onClick = onShareQr, modifier = Modifier.padding(top = 12.dp)) {
+    TextButton(onClick = onShareQr, modifier = Modifier.padding(top = 8.dp)) {
         Icon(TazIcons.QrScan, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.size(8.dp))
         Text("Share to another phone")
     }
+}
+
+@Composable
+private fun RowAction(icon: ImageVector, description: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick) { Icon(icon, contentDescription = description, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 @Composable
@@ -634,22 +665,20 @@ private fun ViewField(
     monospace: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    FieldLabel(label)
-    FieldContainer(innerEndPadding = 2.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
             Text(
                 text = value,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 4.dp, horizontal = 0.dp),
+                modifier = Modifier.padding(top = 2.dp),
                 color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default
-                )
+                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = if (monospace) FontFamily.Monospace else MaterialTheme.typography.bodyLarge.fontFamily)
             )
-            actions()
-            Spacer(Modifier.size(12.dp))
         }
+        actions()
     }
 }
 
@@ -668,7 +697,7 @@ private fun EditBody(
     onGenerateField: (String) -> Unit,
     onGenerateUsername: () -> Unit
 ) {
-    CategoryButton(category = category, onClick = onPickCategory, modifier = Modifier.padding(top = 8.dp))
+    CategoryButton(category = category, onClick = onPickCategory)
 
     FieldLabel(if (category.usesLoginFields) "Service or website *" else "Name *")
     FieldContainer {
@@ -790,7 +819,7 @@ private fun FieldContainer(innerEndPadding: Dp = 14.dp, content: @Composable () 
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceVariant,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Box(
@@ -844,7 +873,7 @@ private fun UnreadableContent(onBack: () -> Unit, onDelete: () -> Unit) {
             .systemBarsPadding()
     ) {
         Row(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
-            BarButton(TazIcons.ChevronLeft, "Back", onBack)
+            BarButton(TazIcons.ArrowBack, "Back", onBack)
         }
         Column(
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),

@@ -34,9 +34,9 @@ import com.zero7goat.taz.features.passwords.data.CredentialEntity
         FolderEntity::class, NoteEntity::class, CredentialEntity::class, FileEntity::class,
         TagEntity::class, ItemTagEntity::class, CategoryEntity::class, NoteFieldsEntity::class,
         AppLinkEntity::class, NoteVersionEntity::class, NoteTemplateEntity::class, PasskeyEntity::class,
-        AttachmentEntity::class
+        AttachmentEntity::class, FileTextEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = true
 )
 abstract class TazDatabase : RoomDatabase() {
@@ -52,6 +52,8 @@ abstract class TazDatabase : RoomDatabase() {
     abstract fun credentialDao(): CredentialDao
 
     abstract fun fileDao(): FileDao
+
+    abstract fun fileTextDao(): FileTextDao
 
     abstract fun appLinkDao(): AppLinkDao
 

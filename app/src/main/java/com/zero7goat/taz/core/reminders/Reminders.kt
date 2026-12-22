@@ -163,7 +163,12 @@ class DailyCheckWorker(context: Context, params: WorkerParameters) : CoroutineWo
             return Result.retry()
         }
         val now = System.currentTimeMillis()
-        val due = ReminderRules.expiring(logins, now, settings.expiryReminderDays)
+        val fileFolders = TazDatabase.getInstance(app).folderDao().getByModule(FolderModule.FILES.name)
+        val files = TazDatabase.getInstance(app).fileDao().withExpiry().map { file ->
+            val hidden = file.isLocked || FolderTree.lockedBy(fileFolders, file.folderId) { false } != null
+            ExpiringFile(file.id, file.displayName, file.expiresAt ?: 0L, hidden)
+        }
+        val due = (ReminderRules.expiring(logins, now, settings.expiryReminderDays) + ReminderRules.expiringFiles(files, now, settings.expiryReminderDays))
             .filterNot { it.key in settings.notifiedKeys }
         due.forEach { item ->
             Reminders.notify(app, item.key.hashCode(), "${item.label} expires soon", "${item.name}: ${item.whenText}")

@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -228,7 +229,8 @@ class PasswordsViewModel(
             items = state.items.filter { !access.hides(state.allFolders, it.folderId) },
             folders = state.folders.filter { !access.hides(state.allFolders, it.parentId) }
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PasswordsUiState())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PasswordsUiState())
 
     fun onQueryChange(value: String) {
         query.value = value
@@ -545,6 +547,15 @@ class PasswordsViewModel(
                 }
             }
         }
+    }
+
+    /** Saves changed fields of a login that is only being viewed (a recovery code ticked off). */
+    fun updateSavedFields(fields: List<com.zero7goat.taz.core.fields.CustomField>) {
+        val state = _editor.value
+        val currentDraft = draft ?: return
+        if (state.isEditing || state.isSaving || state.saved == null) return
+        currentDraft.fields = fields
+        save()
     }
 
     fun acknowledgeSaveError() {

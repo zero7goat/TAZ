@@ -18,7 +18,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -50,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.zero7goat.taz.core.fields.CustomField
 import com.zero7goat.taz.core.fields.CustomFields
 import com.zero7goat.taz.core.fields.FieldType
+import com.zero7goat.taz.core.fields.RecoveryCodes
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -69,6 +69,7 @@ fun FieldType.icon(): ImageVector = when (this) {
     FieldType.SECRET -> TazIcons.Key
     FieldType.TOGGLE -> TazIcons.Toggle
     FieldType.TOTP -> TazIcons.Timer
+    FieldType.RECOVERY -> TazIcons.Shield
 }
 
 /** A date stored as ISO text, shown in the device's format. Unparseable text is shown as it is. */
@@ -77,6 +78,7 @@ fun formatFieldDate(value: String): String =
 
 /** What a field shows when it is not being edited. Hidden values stay masked until revealed. */
 fun displayValue(field: CustomField, revealed: Boolean): String = when {
+    field.type == FieldType.RECOVERY && !revealed && field.value.isNotBlank() -> RecoveryCodes.left(field.value)
     field.isHidden && !revealed && field.value.isNotEmpty() -> MASK
     field.type == FieldType.TOGGLE -> if (field.value == CustomFields.TRUE) "Yes" else "No"
     field.type == FieldType.DATE -> formatFieldDate(field.value)
@@ -84,7 +86,7 @@ fun displayValue(field: CustomField, revealed: Boolean): String = when {
 }
 
 /**
- * Read-only custom fields: label, value (hidden values masked, with an eye to reveal), and a copy
+ * Read-only custom fields, as rows for a card: label, value (hidden values masked, with an eye to reveal), and a copy
  * button. Copying a hidden value goes through [onCopy], which uses the sensitive clipboard.
  */
 @Composable
@@ -94,49 +96,103 @@ fun CustomFieldsView(
     onToggleReveal: (String) -> Unit,
     onCopy: (CustomField) -> Unit,
     modifier: Modifier = Modifier,
-    onOpenUrl: ((String) -> Unit)? = null
+    onOpenUrl: ((String) -> Unit)? = null,
+    /** Changes a field while reading (ticking off a recovery code); null makes them read-only. */
+    onChange: ((CustomField) -> Unit)? = null
 ) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        fields.forEach { field ->
+    val scheme = MaterialTheme.colorScheme
+    Column(modifier = modifier) {
+        fields.forEachIndexed { index, field ->
             key(field.id) {
+                if (index > 0) CardLine()
                 val isRevealed = field.id in revealed
-                Text(
-                    text = field.label.ifBlank { field.type.label },
-                    modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium
-                )
+                val label = field.label.ifBlank { field.type.label }
                 // A two-factor field shows its live code; only the code is ever copied.
                 if (field.type == FieldType.TOTP && field.value.isNotEmpty()) {
-                    TotpCodeView(field) { code -> onCopy(field.copy(value = code)) }
-                } else FieldSurface {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)) {
+                        Text(label, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                        TotpCodeView(field) { code -> onCopy(field.copy(value = code)) }
+                    }
+                } else if (field.type == FieldType.RECOVERY && isRevealed && field.value.isNotBlank()) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(label, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                        RecoveryCodesView(field, onHide = { onToggleReveal(field.id) }, onCopy = onCopy, onChange = onChange)
+                    }
+                } else Row(
+                    Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(label, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                         Text(
                             text = displayValue(field, isRevealed).ifEmpty { "Not set" },
-                            modifier = Modifier.weight(1f).padding(vertical = 4.dp),
-                            color = if (field.value.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontFamily = if (field.isHidden) FontFamily.Monospace else FontFamily.Default
-                            )
+                            modifier = Modifier.padding(top = 2.dp),
+                            color = if (field.value.isEmpty()) scheme.onSurfaceVariant else scheme.onSurface,
+                            style = if (field.isHidden) MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyLarge
                         )
-                        if (field.isHidden && field.value.isNotEmpty()) {
-                            IconButton(onClick = { onToggleReveal(field.id) }) {
-                                Icon(
-                                    if (isRevealed) TazIcons.EyeOff else TazIcons.Eye,
-                                    contentDescription = if (isRevealed) "Hide ${field.label}" else "Show ${field.label}",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                    }
+                    if (field.isHidden && field.value.isNotEmpty()) {
+                        IconButton(onClick = { onToggleReveal(field.id) }) {
+                            Icon(
+                                if (isRevealed) TazIcons.EyeOff else TazIcons.Eye,
+                                contentDescription = if (isRevealed) "Hide $label" else "Show $label",
+                                tint = scheme.onSurfaceVariant
+                            )
                         }
-                        if (field.type == FieldType.URL && onOpenUrl != null && field.value.isNotBlank()) {
-                            IconButton(onClick = { onOpenUrl(field.value) }) {
-                                Icon(TazIcons.OpenExternal, contentDescription = "Open ${field.label}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                    }
+                    if (field.type == FieldType.URL && onOpenUrl != null && field.value.isNotBlank()) {
+                        IconButton(onClick = { onOpenUrl(field.value) }) {
+                            Icon(TazIcons.OpenExternal, contentDescription = "Open $label", tint = scheme.onSurfaceVariant)
                         }
-                        if (field.value.isNotEmpty() && field.type != FieldType.TOGGLE) {
-                            IconButton(onClick = { onCopy(field) }) {
-                                Icon(TazIcons.Copy, contentDescription = "Copy ${field.label}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                    }
+                    if (field.value.isNotEmpty() && field.type != FieldType.TOGGLE && field.type != FieldType.RECOVERY) {
+                        IconButton(onClick = { onCopy(field) }) {
+                            Icon(TazIcons.Copy, contentDescription = "Copy $label", tint = scheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Recovery codes with a tick for each one used up. */
+@Composable
+private fun RecoveryCodesView(field: CustomField, onHide: () -> Unit, onCopy: (CustomField) -> Unit, onChange: ((CustomField) -> Unit)?) {
+    val scheme = MaterialTheme.colorScheme
+    FieldSurface {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(RecoveryCodes.left(field.value), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                IconButton(onClick = onHide) { Icon(TazIcons.EyeOff, contentDescription = "Hide ${field.label}", tint = scheme.onSurfaceVariant) }
+            }
+            RecoveryCodes.parse(field.value).forEachIndexed { index, code ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(if (onChange == null) Modifier else Modifier.clickable(role = Role.Checkbox, onClickLabel = if (code.used) "Mark as unused" else "Mark as used") {
+                            onChange(field.copy(value = RecoveryCodes.toggle(field.value, index)))
+                        })
+                        .heightIn(min = 44.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        if (code.used) TazIcons.CheckboxChecked else TazIcons.Checkbox,
+                        contentDescription = if (code.used) "Used" else "Not used",
+                        modifier = Modifier.size(20.dp),
+                        tint = if (code.used) scheme.primary else scheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        code.code,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
+                        textDecoration = if (code.used) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                        color = if (code.used) scheme.onSurfaceVariant else scheme.onSurface
+                    )
+                    if (!code.used) {
+                        IconButton(onClick = { onCopy(field.copy(value = code.code)) }) {
+                            Icon(TazIcons.Copy, contentDescription = "Copy this code", tint = scheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -190,7 +246,7 @@ fun CustomFieldsEditor(
                 onChange(
                     fields + CustomField(
                         UUID.randomUUID().toString(),
-                        if (type == FieldType.TOTP) "Two-factor code" else "",
+                        when (type) { FieldType.TOTP -> "Two-factor code"; FieldType.RECOVERY -> "Recovery codes"; else -> "" },
                         type,
                         if (type == FieldType.TOGGLE) CustomFields.FALSE else ""
                     )
@@ -209,7 +265,7 @@ private fun AddFieldButton(onAdd: (FieldType) -> Unit) {
             Spacer(Modifier.width(8.dp))
             Text("Add field")
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        TazMenu(expanded = open, onDismissRequest = { open = false }) {
             FieldType.entries.forEach { type ->
                 DropdownMenuItem(
                     text = { Text(type.label) },
@@ -262,13 +318,13 @@ private fun FieldEditorCard(
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(TazIcons.More, contentDescription = "Options for ${field.label.ifBlank { "this field" }}")
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                TazMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
                         text = { Text("Type: ${field.type.label}") },
                         leadingIcon = { Icon(TazIcons.Category, contentDescription = null) },
                         onClick = { menuOpen = false; typeMenuOpen = true }
                     )
-                    if (field.type != FieldType.SECRET && field.type != FieldType.TOGGLE && field.type != FieldType.TOTP) {
+                    if (field.type != FieldType.SECRET && field.type != FieldType.TOGGLE && field.type != FieldType.TOTP && field.type != FieldType.RECOVERY) {
                         DropdownMenuItem(
                             text = { Text(if (field.isHidden) "Show value normally" else "Hide value") },
                             leadingIcon = { Icon(if (field.isHidden) TazIcons.Eye else TazIcons.EyeOff, contentDescription = null) },
@@ -296,7 +352,7 @@ private fun FieldEditorCard(
                         onClick = { menuOpen = false; onDelete() }
                     )
                 }
-                DropdownMenu(expanded = typeMenuOpen, onDismissRequest = { typeMenuOpen = false }) {
+                TazMenu(expanded = typeMenuOpen, onDismissRequest = { typeMenuOpen = false }) {
                     FieldType.entries.forEach { type ->
                         val allowed = CustomFields.canChangeType(field, type)
                         DropdownMenuItem(
@@ -422,9 +478,14 @@ private fun FieldValueInput(
                 FieldType.SECRET -> KeyboardType.Password
                 else -> if (field.isHidden) KeyboardType.Password else KeyboardType.Text
             }
-            val multiline = field.type == FieldType.MULTILINE && !masked
+            val multiline = (field.type == FieldType.MULTILINE || field.type == FieldType.RECOVERY) && !masked
             FieldSurface(innerEndPadding = if (field.isHidden || onGenerate != null) 2.dp else 14.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (field.type == FieldType.RECOVERY && field.value.isEmpty() && !multiline) {
+                        // Codes are pasted as several lines, so the box opens up for them first.
+                        TextButton(onClick = onToggleReveal) { Text("Add codes, one per line") }
+                        return@Row
+                    }
                     BasicTextField(
                         value = field.value,
                         onValueChange = { onChange(field.copy(value = it.take(CustomFields.MAX_VALUE_LENGTH))) },
@@ -432,7 +493,7 @@ private fun FieldValueInput(
                         singleLine = !multiline,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                             color = MaterialTheme.colorScheme.onSurface,
-                            fontFamily = if (field.isHidden) FontFamily.Monospace else FontFamily.Default
+                            fontFamily = if (field.isHidden) FontFamily.Monospace else MaterialTheme.typography.bodyLarge.fontFamily
                         ),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
                         visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
@@ -476,7 +537,7 @@ fun FieldSurface(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceVariant,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Box(

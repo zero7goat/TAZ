@@ -1,0 +1,4 @@
+# Compiles TAZ's own screens when it is installed, instead of while they are first used.
+# The libraries (Compose, Room and so on) bring their own rules.
+HSPLcom/zero7goat/taz/**->**(**)**
+Lcom/zero7goat/taz/**;

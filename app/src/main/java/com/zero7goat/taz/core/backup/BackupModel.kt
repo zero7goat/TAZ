@@ -79,7 +79,9 @@ data class FileRecord(
     val createdAt: Long,
     val updatedAt: Long,
     /** Format version 3 (TAZ 2.0). */
-    val isLocked: Boolean = false
+    val isLocked: Boolean = false,
+    /** TAZ 2.7. Optional: older backups have none. */
+    val expiresAt: Long? = null
 )
 
 /**

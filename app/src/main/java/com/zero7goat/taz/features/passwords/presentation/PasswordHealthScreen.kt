@@ -30,8 +30,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.zero7goat.taz.core.ui.CardPanel
+import com.zero7goat.taz.core.ui.CardPlace
+import com.zero7goat.taz.core.ui.CardRow
+import com.zero7goat.taz.core.ui.IconBadge
+import com.zero7goat.taz.core.ui.PageSpacing
+import com.zero7goat.taz.core.ui.RowBadge
+import com.zero7goat.taz.core.ui.SubPageBar
+import com.zero7goat.taz.core.ui.softBadge
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import com.zero7goat.taz.core.ui.EmptyState
-import com.zero7goat.taz.core.ui.ScreenHeader
 import com.zero7goat.taz.core.ui.TazIcons
 import com.zero7goat.taz.features.passwords.domain.HealthEntry
 import com.zero7goat.taz.features.passwords.domain.HealthReport
@@ -57,17 +70,7 @@ fun PasswordHealthScreen(
     BackHandler(onBack = onClose)
 
     Column(modifier = modifier.systemBarsPadding()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onClose) {
-                Icon(imageVector = TazIcons.ChevronLeft, contentDescription = "Back")
-            }
-        }
-        ScreenHeader("Password health")
+        SubPageBar("Password health", onClose)
 
         when (val current = state) {
             HealthState.Loading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -110,26 +113,32 @@ private fun ReportContent(
         return
     }
 
-    LazyColumn(modifier = modifier.fillMaxSize()) {
-        item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                Text(
-                    text = if (report.isAllGood) "No problems found" else "${report.issueCount} things to look at",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.titleLarge
-                )
-                Text(
-                    text = "Checked ${report.checked} login${if (report.checked == 1) "" else "s"} on this device. " +
-                        "Nothing is sent anywhere.",
-                    modifier = Modifier.padding(top = 4.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium
-                )
+    LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = PaddingValues(start = PageSpacing.edge, end = PageSpacing.edge, bottom = 32.dp)) {
+        item(key = "summary") {
+            CardPanel(Modifier.padding(top = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge(
+                        if (report.isAllGood) TazIcons.Check else TazIcons.Shield, size = 44.dp,
+                        container = MaterialTheme.colorScheme.primaryContainer, tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Column(Modifier.padding(start = 14.dp)) {
+                        Text(
+                            text = if (report.isAllGood) "No problems found" else if (report.issueCount == 1) "1 thing to look at" else "${report.issueCount} things to look at",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = "Checked ${report.checked} login${if (report.checked == 1) "" else "s"}, only on this device.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
                 if (report.unreadable > 0) {
                     Text(
-                        text = "${report.unreadable} login${if (report.unreadable == 1) "" else "s"} " +
-                            "could not be decrypted and was not checked.",
-                        modifier = Modifier.padding(top = 8.dp),
+                        text = if (report.unreadable == 1) "1 login could not be decrypted and was not checked."
+                        else "${report.unreadable} logins could not be decrypted and were not checked.",
+                        modifier = Modifier.padding(top = 12.dp),
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -142,105 +151,58 @@ private fun ReportContent(
             entryRows(report.weak, onOpenLogin)
         }
         if (report.leaked.isNotEmpty()) {
-            item { SectionHeader("Commonly leaked", "Appear in published password leaks, or close variations of them", report.leaked.size) }
+            item { SectionHeader("Commonly leaked", "In published password leaks, or close to one that is", report.leaked.size) }
             entryRows(report.leaked, onOpenLogin)
         }
         if (report.reused.isNotEmpty()) {
-            item { SectionHeader("Reused passwords", "The same password on more than one login", report.reusedLoginCount) }
-            report.reused.forEach { group ->
-                item {
-                    Text(
-                        text = "Shared by ${group.logins.size} logins",
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 2.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
+            item { SectionHeader("Reused passwords", "Each card shares one password", report.reusedLoginCount) }
+            report.reused.forEachIndexed { index, group ->
+                if (index > 0) item { Spacer(Modifier.height(10.dp)) }
                 entryRows(group.logins, onOpenLogin)
             }
         }
         if (report.duplicates.isNotEmpty()) {
             item { SectionHeader("Duplicate logins", "Same site and username saved more than once", report.duplicates.sumOf { it.logins.size }) }
             report.duplicates.forEach { group ->
+                entryRows(group.logins, onOpenLogin)
                 item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${group.logins.size} copies",
-                            modifier = Modifier.weight(1f),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                        androidx.compose.material3.TextButton(onClick = { onMerge(group) }) { Text("Merge") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { onMerge(group) }) { Text("Merge these ${group.logins.size}") }
                     }
                 }
-                entryRows(group.logins, onOpenLogin)
             }
         }
         if (report.old.isNotEmpty()) {
-            item {
-                SectionHeader(
-                    "Not changed in a year",
-                    "Last edited over ${PasswordHealth.OLD_AFTER_DAYS} days ago",
-                    report.old.size
-                )
-            }
+            item { SectionHeader("Not changed in a year", "Last edited over ${PasswordHealth.OLD_AFTER_DAYS} days ago", report.old.size) }
             entryRows(report.old, onOpenLogin)
         }
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.entryRows(
-    entries: List<HealthEntry>,
-    onOpenLogin: (String) -> Unit
-) {
-    entries.forEach { entry ->
-        item(key = null) { EntryRow(entry, onOpenLogin) }
+private fun androidx.compose.foundation.lazy.LazyListScope.entryRows(entries: List<HealthEntry>, onOpenLogin: (String) -> Unit) {
+    itemsIndexed(entries, contentType = { _, _ -> "entry" }) { index, entry ->
+        val name = entry.serviceName.ifBlank { "Untitled" }
+        CardRow(
+            title = name,
+            place = CardPlace.of(index, entries.size),
+            leading = {
+                val (container, content) = softBadge(name)
+                RowBadge(container, content, text = initialOf(name))
+            },
+            onClick = { onOpenLogin(entry.id) }
+        )
     }
 }
 
 @Composable
 private fun SectionHeader(title: String, subtitle: String, count: Int) {
-    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 6.dp)) {
+    Column(modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 24.dp, bottom = 8.dp)) {
         Text(
-            text = "${title.uppercase()} ($count)",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+            text = "$title · $count",
+            modifier = Modifier.semantics { heading() },
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.titleSmall
         )
-        Text(
-            text = subtitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall
-        )
-    }
-}
-
-@Composable
-private fun EntryRow(entry: HealthEntry, onOpenLogin: (String) -> Unit) {
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .clickable { onOpenLogin(entry.id) }
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = entry.serviceName.ifBlank { "Untitled" },
-                modifier = Modifier.weight(1f),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                style = MaterialTheme.typography.bodyLarge
-            )
-            TextButton(onClick = { onOpenLogin(entry.id) }) { Text("Open") }
-        }
-        HorizontalDivider(
-            modifier = Modifier.padding(start = 20.dp),
-            color = MaterialTheme.colorScheme.outlineVariant
-        )
+        Text(text = subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
 }

@@ -69,6 +69,7 @@ class TazActivity : FragmentActivity() {
             }
             // Decrypted viewing copies never outlive a session.
             FileAccess.clearViewCache(applicationContext)
+            java.io.File(cacheDir, "making").deleteRecursively()
             // Files stored before 2.0 (or just restored) are encrypted in the background, one at a time.
             try {
                 if (VaultFileMigrator.run(applicationContext) == 0) FeaturePrefs(applicationContext).setFilesEncrypted()
@@ -80,6 +81,7 @@ class TazActivity : FragmentActivity() {
         // Reminders and the daily check run on the phone; make sure they are scheduled.
         try {
             Reminders.scheduleCheck(applicationContext)
+            com.zero7goat.taz.features.files.data.FileTextIndexer.schedule(applicationContext)
         } catch (e: Exception) {
             // WorkManager unavailable this time; tried again next start.
         }
@@ -95,8 +97,9 @@ class TazActivity : FragmentActivity() {
         }
 
         // The home-screen "New note" shortcut. Only on a fresh start: a rotation must not repeat it.
-        if (savedInstanceState == null && AppShortcuts.isNewNote(intent)) AppShortcuts.requestNewNote()
-        if (savedInstanceState == null && AppShortcuts.isOpenCodes(intent)) AppShortcuts.requestCodes()
+        if (savedInstanceState == null) AppShortcuts.accept(intent)
+        com.zero7goat.taz.core.NoteWidget.watch(applicationContext)
+        lifecycleScope.launch { com.zero7goat.taz.core.settings.AppIcon.syncShareTarget(applicationContext, FeaturePrefs(applicationContext).current().disguise) }
 
         // Removes notes, logins and files that have been in the trash for more than 30 days.
         lifecycleScope.launch {
@@ -121,8 +124,7 @@ class TazActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (AppShortcuts.isNewNote(intent)) AppShortcuts.requestNewNote()
-        if (AppShortcuts.isOpenCodes(intent)) AppShortcuts.requestCodes()
+        AppShortcuts.accept(intent)
     }
 
     override fun onUserInteraction() {

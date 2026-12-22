@@ -32,10 +32,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,6 +50,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -69,7 +69,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.zero7goat.taz.core.database.FolderTree
 import com.zero7goat.taz.core.settings.ListPage
 import com.zero7goat.taz.core.settings.ViewOptions
 import com.zero7goat.taz.core.settings.ViewPrefs
@@ -89,7 +88,13 @@ import com.zero7goat.taz.core.ui.LocalSnackbar
 import com.zero7goat.taz.core.ui.PageOptionsSheet
 import com.zero7goat.taz.core.ui.PageContent
 import com.zero7goat.taz.core.ui.PageRow
-import com.zero7goat.taz.core.ui.PageSearchBar
+import com.zero7goat.taz.core.ui.PageSearch
+import com.zero7goat.taz.core.ui.CardPlace
+import com.zero7goat.taz.core.ui.RowDetail
+import com.zero7goat.taz.core.ui.RowTitle
+import com.zero7goat.taz.core.ui.rememberFolderCounts
+import com.zero7goat.taz.core.ui.rememberFolderLabels
+import androidx.compose.ui.text.AnnotatedString
 import com.zero7goat.taz.core.ui.PageSpacing
 import com.zero7goat.taz.core.ui.PageTopBar
 import com.zero7goat.taz.core.ui.RowStatusIcon
@@ -103,7 +108,7 @@ import com.zero7goat.taz.core.ui.SheetLabel
 import com.zero7goat.taz.core.ui.SheetLayoutChoice
 import com.zero7goat.taz.core.ui.SheetSwitch
 import com.zero7goat.taz.core.ui.TagChipLine
-import com.zero7goat.taz.core.ui.TazFab
+import com.zero7goat.taz.core.ui.PlusButton
 import com.zero7goat.taz.core.ui.TazIcons
 import com.zero7goat.taz.core.ui.folderStrip
 import com.zero7goat.taz.core.ui.folderPathLabel
@@ -149,6 +154,7 @@ fun FilesScreen(
     }
 
     val searchState = rememberTextFieldState()
+    val searchOpen = rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(searchState) {
         snapshotFlow { searchState.text.toString() }.collect { viewModel.onQueryChange(it) }
     }
@@ -163,6 +169,14 @@ fun FilesScreen(
     var moving by remember { mutableStateOf<Set<String>?>(null) }
     var tagging by remember { mutableStateOf<Set<String>?>(null) }
     var fileToEdit by remember { mutableStateOf<FileEntity?>(null) }
+    var joining by remember { mutableStateOf<List<FileEntity>?>(null) }
+    joining?.let { files ->
+        PdfPagesScreen(
+            files = files, viewModel = viewModel,
+            onSaved = { saved -> joining = null; latestOnMessage("Saved as \"${saved.displayName}\"") },
+            onDismiss = { joining = null }
+        )
+    }
     var folderDialog by remember { mutableStateOf<FolderDialog?>(null) }
     val folderLock = rememberFolderLockActions(state.allFolders) { folder, locked -> viewModel.setFolderLocked(folder, locked) }
     var folderLook by remember { mutableStateOf<com.zero7goat.taz.core.database.FolderEntity?>(null) }
@@ -191,6 +205,7 @@ fun FilesScreen(
     }
     // Back with a search or filter on clears it first, instead of leaving the app.
     BackHandler(enabled = !selecting && !state.isBrowsing) {
+        searchOpen.value = false
         searchState.replaceAllText("")
         viewModel.setFavoritesOnly(false)
         viewModel.setTypeFilter(null)
@@ -200,6 +215,7 @@ fun FilesScreen(
 
     // Opening a folder also clears any search or filter, so the folder's contents are shown.
     val openFolder: (String?) -> Unit = { folderId ->
+        searchOpen.value = false
         searchState.replaceAllText("")
         viewModel.setFavoritesOnly(false)
         viewModel.setTypeFilter(null)
@@ -228,6 +244,18 @@ fun FilesScreen(
         if (single != null) {
             add(SelectionAction("Edit details") { fileToEdit = single })
         }
+        if (selectedFiles.isNotEmpty()) {
+            val kinds = selectedFiles.map { com.zero7goat.taz.features.files.domain.previewKind(it.mimeType, it.displayName) }
+            if (selectedFiles.size > 1 && kinds.all { it == com.zero7goat.taz.features.files.domain.PreviewKind.PDF } && selectedFiles.none { it.isLocked }) {
+                add(SelectionAction("Join into one PDF") { joining = selectedFiles; selection = emptySet() })
+            }
+            if (selectedFiles.none { it.isLocked }) {
+                if (kinds.all { it == com.zero7goat.taz.features.files.domain.PreviewKind.IMAGE }) {
+                    add(SelectionAction("Save smaller copies") { viewModel.makeSmaller(selectedFiles); selection = emptySet() })
+                }
+                add(SelectionAction("Pack into a ZIP") { viewModel.zip(selectedFiles); selection = emptySet() })
+            }
+        }
     }
 
     val activeFilters = buildList {
@@ -244,6 +272,13 @@ fun FilesScreen(
                 subtitle = state.itemsByFolder.values.sum().takeIf { it > 0 }?.let { if (it == 1) "1 file" else "$it files" },
                 path = if (state.isBrowsing) state.path else emptyList(),
                 onNavigate = openFolder,
+                search = PageSearch(
+                    state = searchState,
+                    open = searchOpen,
+                    hint = "Search names and words in files",
+                    filtersActive = activeFilters.isNotEmpty(),
+                    onOpenOptions = { showOptions = true }
+                ),
                 menu = emptyList(),
                 selectedCount = selection.size,
                 allSelected = selection.size == visibleIds.size,
@@ -251,12 +286,6 @@ fun FilesScreen(
                 onToggleSelectAll = {
                     selection = if (selection.size == visibleIds.size) emptySet() else visibleIds.toSet()
                 }
-            )
-            PageSearchBar(
-                state = searchState,
-                hint = "Search names, keywords and folders",
-                filtersActive = activeFilters.isNotEmpty(),
-                onOpenOptions = { showOptions = true }
             )
             ActiveFilterRow(activeFilters)
             AnimatedVisibility(
@@ -296,7 +325,7 @@ fun FilesScreen(
                             !state.isBrowsing -> EmptyState(
                                 icon = TazIcons.Search,
                                 title = "No matching files",
-                                message = "Search looks at names, keywords, descriptions and folder names. Try other words or turn off the filters.",
+                                message = "Search looks at names, keywords, folder names and the words inside files. Try other words or turn off the filters.",
                                 actionLabel = "Clear search",
                                 onAction = {
                                     searchState.replaceAllText("")
@@ -349,7 +378,7 @@ fun FilesScreen(
             enter = scaleIn(tween(150)) + fadeIn(tween(150)),
             exit = scaleOut(tween(100)) + fadeOut(tween(100))
         ) {
-            TazFab(label = "New", onClick = { addingFile = true })
+            PlusButton("New") { addingFile = true }
         }
         SelectionBottomBar(
             visible = selecting,
@@ -505,6 +534,9 @@ private fun ChipLine(content: @Composable () -> Unit) {
     ) { content() }
 }
 
+private val BadgeShape = RoundedCornerShape(12.dp)
+private val TileShape = RoundedCornerShape(14.dp)
+
 @Composable
 private fun FilesContent(
     state: FilesUiState,
@@ -517,56 +549,45 @@ private fun FilesContent(
 ) {
     val selecting = selection.isNotEmpty()
     val grid = options.grid
+    val counts = rememberFolderCounts(state.folders, state.allFolders, state.itemsByFolder)
+    val folderLabel = rememberFolderLabels(state.allFolders, "Files")
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(if (grid) 104.dp else 150.dp),
+        columns = if (grid) GridCells.Adaptive(104.dp) else GridCells.Fixed(1),
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = PageSpacing.edge - 4.dp, end = PageSpacing.edge - 4.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = PageSpacing.edge, end = PageSpacing.edge, top = 4.dp, bottom = 112.dp),
         horizontalArrangement = Arrangement.spacedBy(PageSpacing.gap),
-        verticalArrangement = Arrangement.spacedBy(if (grid) PageSpacing.gap else 2.dp)
+        verticalArrangement = Arrangement.spacedBy(if (grid) PageSpacing.gap else 0.dp)
     ) {
         if (state.folders.isNotEmpty()) {
             folderStrip(
                 folders = state.folders,
                 enabled = !selecting,
-                count = { FolderTree.entryCount(state.allFolders, it.id, state.itemsByFolder) },
+                count = { counts[it.id] ?: 0 },
                 actions = folderActions
             )
             if (state.files.isNotEmpty()) gridLabel("label-files", "Files")
         }
-        items(
+        itemsIndexed(
             state.files,
-            key = { it.id },
-            span = { if (grid) GridItemSpan(1) else GridItemSpan(maxLineSpan) },
-            contentType = { if (grid) "file-tile" else "file-row" }
-        ) { file ->
-            val location = if (!state.isBrowsing) folderPathLabel(state.allFolders, file.folderId, "Files") else null
+            key = { _, file -> file.id },
+            contentType = { _, _ -> if (grid) "file-tile" else "file-row" }
+        ) { index, file ->
+            val location = if (!state.isBrowsing) folderLabel(file.folderId) else null
             if (grid) {
                 FileTile(file, viewModel, file.id in selection, selecting, { onOpenFile(file.id) }, { onToggle(file.id) })
             } else {
                 PageRow(
+                    place = CardPlace.of(index, state.files.size),
                     selected = file.id in selection,
                     selecting = selecting,
                     onOpen = { onOpenFile(file.id) },
                     onToggle = { onToggle(file.id) },
-                    leading = { FilePreview(file, viewModel, 40.dp, RoundedCornerShape(13.dp)) }
+                    leading = { FilePreview(file, viewModel, 40.dp, BadgeShape) }
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = file.displayName,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleMedium
-                        )
+                        RowTitle(file.displayName)
                         val typeLabel = extensionOf(file.displayName).uppercase().ifEmpty { "FILE" }
-                        Text(
-                            text = listOfNotNull("$typeLabel  ·  ${formatFileSize(file.sizeBytes)}", location).joinToString("  ·  "),
-                            modifier = Modifier.padding(top = 2.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+                        RowDetail(AnnotatedString(listOfNotNull("$typeLabel  ·  ${formatFileSize(file.sizeBytes)}", location).joinToString("  ·  ")))
                         if (options.showTags) TagChipLine(state.tags[file.id].orEmpty(), modifier = Modifier.padding(top = 6.dp))
                     }
                     if (file.isFavorite) RowStatusIcon(TazIcons.StarFilled, "Favorite")
@@ -586,7 +607,7 @@ private fun FilePreview(file: FileEntity, viewModel: FilesViewModel, size: Dp?, 
     }
     val sized = if (size != null) modifier.size(size) else modifier
     Box(
-        modifier = sized.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = sized.clip(shape).background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center
     ) {
         val image = bitmap
@@ -614,7 +635,7 @@ private fun LazyGridItemScope.FileTile(
     onOpen: () -> Unit,
     onToggle: () -> Unit
 ) {
-    val shape = RoundedCornerShape(PageSpacing.rowRadius)
+    val shape = TileShape
     Column(
         modifier = Modifier
             .animateItem()

@@ -42,6 +42,46 @@ object AppShortcuts {
         _codesRequestedAt.value = 0L
     }
 
+    // And for "Search" on the icon, and a note tapped in a home-screen widget.
+    const val ACTION_SEARCH = "com.zero7goat.taz.action.SEARCH"
+    const val ACTION_OPEN_NOTE = "com.zero7goat.taz.action.OPEN_NOTE"
+    const val EXTRA_NOTE_ID = "note_id"
+
+    /** A note to open, asked for at [at]. */
+    data class OpenNote(val id: String, val at: Long)
+
+    private val _searchRequestedAt = MutableStateFlow(0L)
+    val searchRequestedAt: StateFlow<Long> = _searchRequestedAt.asStateFlow()
+
+    private val _openNote = MutableStateFlow<OpenNote?>(null)
+    val openNote: StateFlow<OpenNote?> = _openNote.asStateFlow()
+
+    fun requestSearch(now: Long = System.currentTimeMillis()) {
+        _searchRequestedAt.value = now
+    }
+
+    fun clearSearch() {
+        _searchRequestedAt.value = 0L
+    }
+
+    fun requestOpenNote(id: String, now: Long = System.currentTimeMillis()) {
+        _openNote.value = OpenNote(id, now)
+    }
+
+    fun clearOpenNote() {
+        _openNote.value = null
+    }
+
+    /** Remembers what [intent] asks for, if it is one of these requests. */
+    fun accept(intent: Intent?) {
+        when (intent?.action) {
+            ACTION_NEW_NOTE -> requestNewNote()
+            ACTION_OPEN_CODES -> requestCodes()
+            ACTION_SEARCH -> requestSearch()
+            ACTION_OPEN_NOTE -> intent.getStringExtra(EXTRA_NOTE_ID)?.let { requestOpenNote(it) }
+        }
+    }
+
     /** Called once the request has been shown (or when it is no longer wanted). */
     fun clearNewNote() {
         _newNoteRequestedAt.value = 0L

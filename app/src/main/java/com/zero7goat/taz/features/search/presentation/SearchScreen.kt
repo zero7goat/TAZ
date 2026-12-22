@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,7 +42,6 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -81,10 +79,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.itemsIndexed
+import com.zero7goat.taz.core.ui.CardPlace
+import com.zero7goat.taz.core.ui.ListLabel
+import com.zero7goat.taz.core.ui.PageSpacing
+import com.zero7goat.taz.core.ui.cardSlice
 import com.zero7goat.taz.core.database.FolderEntity
 import com.zero7goat.taz.core.tags.Tag
 import com.zero7goat.taz.core.ui.EmptyState
-import com.zero7goat.taz.core.ui.ListSectionLabel
 import com.zero7goat.taz.core.ui.TagChipLine
 import com.zero7goat.taz.core.ui.TazIcons
 import com.zero7goat.taz.core.ui.folderPathLabel
@@ -133,11 +136,11 @@ fun SearchScreen(
             modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onClose) { Icon(TazIcons.ChevronLeft, contentDescription = "Back") }
+            IconButton(onClick = onClose) { Icon(TazIcons.ArrowBack, contentDescription = "Back") }
             Surface(
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface
             ) {
                 Row(modifier = Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(TazIcons.Search, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -308,16 +311,14 @@ private fun ActiveFilterSummary(state: SearchUiState, onReset: () -> Unit) {
 @Composable
 private fun ResultsList(state: SearchUiState, onOpen: (SearchHit) -> Unit) {
     val index = state.index ?: return
-    val grouped = state.hits.groupBy { it.doc.type }
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    val grouped = remember(state.hits) { state.hits.groupBy { it.doc.type } }
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = PageSpacing.edge, end = PageSpacing.edge)) {
         ResultType.entries.forEach { type ->
             val hits = grouped[type].orEmpty()
             if (hits.isNotEmpty()) {
-                item(key = "header-$type") {
-                    Box(Modifier.animateItem().semantics { heading() }) { ListSectionLabel("${type.label} · ${hits.size}") }
-                }
-                items(hits, key = { "${type}:${it.doc.id}" }) { hit ->
-                    ResultRow(hit = hit, query = state.query, index = index, onClick = { onOpen(hit) }, modifier = Modifier.animateItem())
+                item(key = "header-$type", contentType = "header") { ListLabel("${type.label} · ${hits.size}", Modifier.animateItem()) }
+                itemsIndexed(hits, key = { _, it -> "${type}:${it.doc.id}" }, contentType = { _, _ -> "hit" }) { i, hit ->
+                    ResultRow(hit = hit, query = state.query, index = index, place = CardPlace.of(i, hits.size), onClick = { onOpen(hit) }, modifier = Modifier.animateItem())
                 }
             }
         }
@@ -326,7 +327,7 @@ private fun ResultsList(state: SearchUiState, onOpen: (SearchHit) -> Unit) {
 }
 
 @Composable
-private fun ResultRow(hit: SearchHit, query: String, index: SearchIndex, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ResultRow(hit: SearchHit, query: String, index: SearchIndex, place: CardPlace, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val doc = hit.doc
     val highlight = SpanStyle(
         background = MaterialTheme.colorScheme.primaryContainer,
@@ -337,16 +338,17 @@ private fun ResultRow(hit: SearchHit, query: String, index: SearchIndex, onClick
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .cardSlice(place, lineInset = 70.dp)
                 .clickable(role = Role.Button, onClick = onClick)
                 .heightIn(min = 64.dp)
-                .padding(horizontal = 20.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ResultIcon(hit, index)
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = highlighted(doc.title, query, highlight),
+                    text = remember(doc.title, query, highlight) { highlighted(doc.title, query, highlight) },
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -373,7 +375,7 @@ private fun ResultRow(hit: SearchHit, query: String, index: SearchIndex, onClick
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                val location = locationOf(doc.type, doc.folderId, index)
+                val location = remember(doc.type, doc.folderId, index) { locationOf(doc.type, doc.folderId, index) }
                 if (location != null || doc.tagNames.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (location != null) {
@@ -395,7 +397,6 @@ private fun ResultRow(hit: SearchHit, query: String, index: SearchIndex, onClick
                 Icon(TazIcons.StarFilled, contentDescription = "Favorite", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        HorizontalDivider(modifier = Modifier.padding(start = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
@@ -412,7 +413,7 @@ private fun ResultIcon(hit: SearchHit, index: SearchIndex) {
             }
             val accent = if (doc.type == ResultType.NOTE) noteColor(doc.hint.toIntOrNull() ?: 0) else null
             Box(
-                modifier = Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+                modifier = Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = accent ?: MaterialTheme.colorScheme.onSurfaceVariant)
@@ -479,7 +480,7 @@ private fun FiltersSheet(
                 Switch(checked = filters.favoritesOnly, onCheckedChange = null)
             }
 
-            ListSectionLabel("Modified")
+            ListLabel("Modified")
             FlowRow(modifier = Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DateRange.entries.forEach { range ->
                     FilterChip(
@@ -490,7 +491,7 @@ private fun FiltersSheet(
                 }
             }
 
-            ListSectionLabel("Tags")
+            ListLabel("Tags")
             if (index.tags.isEmpty()) {
                 Text(
                     "No tags yet.",
@@ -503,7 +504,7 @@ private fun FiltersSheet(
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer
+                        color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                             if (tagQuery.isEmpty()) Text("Find a tag", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -547,7 +548,7 @@ private fun FiltersSheet(
                 }
             }
 
-            ListSectionLabel("Folder")
+            ListLabel("Folder")
             FolderChoice(
                 label = "Any folder",
                 selected = filters.folderId == null,

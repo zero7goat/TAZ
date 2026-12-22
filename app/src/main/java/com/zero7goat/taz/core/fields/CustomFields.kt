@@ -22,7 +22,9 @@ enum class FieldType(val key: String, val label: String) {
     SECRET("secret", "Password / secret"),
     TOGGLE("toggle", "Yes / no"),
     /** A two-factor setup key or otpauth link. Shown as the live 6-digit code; always hidden. */
-    TOTP("totp", "Two-factor code");
+    TOTP("totp", "Two-factor code"),
+    /** One-time recovery codes, one per line (see [RecoveryCodes]). Always hidden. */
+    RECOVERY("recovery", "Recovery codes");
 
     companion object {
         fun fromKey(key: String?): FieldType = entries.firstOrNull { it.key == key } ?: TEXT
@@ -41,7 +43,7 @@ class CustomField(
     val value: String,
     hidden: Boolean = false
 ) {
-    val isHidden: Boolean = hidden || type == FieldType.SECRET || type == FieldType.TOTP
+    val isHidden: Boolean = hidden || type == FieldType.SECRET || type == FieldType.TOTP || type == FieldType.RECOVERY
 
     fun copy(
         label: String = this.label,
@@ -87,7 +89,8 @@ object CustomFields {
         if (field.type == newType) return true
         val value = field.value
         if (value.isEmpty()) return true
-        if (field.type == FieldType.MULTILINE && value.contains('\n') && newType != FieldType.SECRET) return false
+        val multiline = field.type == FieldType.MULTILINE || field.type == FieldType.RECOVERY
+        if (multiline && value.contains('\n') && newType != FieldType.SECRET && newType != FieldType.MULTILINE && newType != FieldType.RECOVERY) return false
         return isValidValue(newType, value)
     }
 

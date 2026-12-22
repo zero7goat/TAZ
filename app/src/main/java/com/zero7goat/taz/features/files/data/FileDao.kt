@@ -39,6 +39,12 @@ interface FileDao {
     @Query("UPDATE files SET isLocked = :locked WHERE id = :id")
     suspend fun setLocked(id: String, locked: Boolean)
 
+    @Query("UPDATE files SET expiresAt = :expiresAt WHERE id = :id")
+    suspend fun setExpiresAt(id: String, expiresAt: Long?)
+
+    @Query("SELECT * FROM files WHERE deletedAt IS NULL AND expiresAt IS NOT NULL")
+    suspend fun withExpiry(): List<FileEntity>
+
     @Query("SELECT storedPath FROM files")
     suspend fun allStoredPaths(): List<String>
 

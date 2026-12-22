@@ -1,5 +1,14 @@
 package com.zero7goat.taz.features.passwords.presentation
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.itemsIndexed
+import com.zero7goat.taz.core.ui.CardPlace
+import com.zero7goat.taz.core.ui.CardRow
+import com.zero7goat.taz.core.ui.ListLabel
+import com.zero7goat.taz.core.ui.PageSpacing
+import com.zero7goat.taz.core.ui.PlusButton
+import com.zero7goat.taz.core.ui.SubPageBar
+import com.zero7goat.taz.core.ui.TazMenu
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -23,7 +32,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,9 +61,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.zero7goat.taz.core.database.TazDatabase
 import com.zero7goat.taz.core.fields.FieldType
-import com.zero7goat.taz.core.ui.ListSectionLabel
-import com.zero7goat.taz.core.ui.ScreenHeader
-import com.zero7goat.taz.core.ui.TazFab
 import com.zero7goat.taz.core.ui.TazIcons
 import com.zero7goat.taz.core.ui.icon
 import com.zero7goat.taz.features.passwords.data.CategoryRepository
@@ -106,49 +111,30 @@ fun CategoriesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
     BackHandler(onBack = onClose)
 
     Box(modifier = modifier.systemBarsPadding()) {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
-            item {
-                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
-                    IconButton(onClick = onClose) { Icon(TazIcons.ChevronLeft, contentDescription = "Back") }
-                }
-                ScreenHeader("Login categories")
-                Text(
-                    text = "A category decides which fields a new entry starts with. You can always add or remove fields on any entry.",
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            item { ListSectionLabel("Your categories") }
-            if (custom.isEmpty()) {
+        Column(Modifier.fillMaxSize()) {
+            SubPageBar("Login categories", onClose)
+            LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = PageSpacing.edge, end = PageSpacing.edge, bottom = 112.dp)) {
                 item {
                     Text(
-                        text = "None yet. Tap New category to make one, for example \"Membership\" or \"Server\".",
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                        text = "A category decides which fields a new entry starts with. You can always add or remove fields on any entry.",
+                        modifier = Modifier.padding(horizontal = 4.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
+                if (custom.isNotEmpty()) {
+                    item { ListLabel("Your categories") }
+                    itemsIndexed(custom, key = { _, it -> it.key }) { index, category ->
+                        CategoryRow(category, CardPlace.of(index, custom.size), onClick = { editing = category }, onDelete = { deleting = category }, modifier = Modifier.animateItem())
+                    }
+                }
+                item { ListLabel("Built in") }
+                itemsIndexed(Categories.builtIn, key = { _, it -> it.key }) { index, category ->
+                    CategoryRow(category, CardPlace.of(index, Categories.builtIn.size), onClick = null, onDelete = null)
+                }
             }
-            items(custom, key = { it.key }) { category ->
-                CategoryRow(
-                    category = category,
-                    onClick = { editing = category },
-                    onDelete = { deleting = category },
-                    modifier = Modifier.animateItem()
-                )
-            }
-            item { ListSectionLabel("Built in") }
-            items(Categories.builtIn, key = { it.key }) { category ->
-                CategoryRow(category = category, onClick = null, onDelete = null)
-            }
-            item { Spacer(Modifier.size(96.dp)) }
         }
-        TazFab(
-            label = "New category",
-            onClick = { creating = true },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
-        )
+        PlusButton("New category", Modifier.align(Alignment.BottomEnd).padding(16.dp)) { creating = true }
     }
 
     val scope = rememberCoroutineScope()
@@ -187,39 +173,23 @@ fun CategoriesScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CategoryRow(category: LoginCategory, onClick: (() -> Unit)?, onDelete: (() -> Unit)?, modifier: Modifier = Modifier) {
-    Column(modifier = modifier) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick, onClickLabel = "Edit") else Modifier)
-                .heightIn(min = 64.dp)
-                .padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CategoryBadge(category.icon)
-            Spacer(Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(category.name, style = MaterialTheme.typography.titleMedium)
-                val fields = when {
-                    category.usesLoginFields -> "Username, password, website"
-                    category.template.isEmpty() -> "Name and notes"
-                    else -> category.template.joinToString(", ") { it.label }
-                }
-                Text(
-                    fields,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (onDelete != null) {
-                IconButton(onClick = onDelete) { Icon(TazIcons.Trash, contentDescription = "Delete ${category.name}") }
-            }
-        }
-        HorizontalDivider(modifier = Modifier.padding(start = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
-    }
+private fun CategoryRow(category: LoginCategory, place: CardPlace, onClick: (() -> Unit)?, onDelete: (() -> Unit)?, modifier: Modifier = Modifier) {
+    CardRow(
+        title = category.name,
+        subtitle = when {
+            category.usesLoginFields -> "Username, password, website"
+            category.template.isEmpty() -> "Name and notes"
+            else -> category.template.joinToString(", ") { it.label }
+        },
+        place = place,
+        modifier = modifier,
+        leading = { CategoryBadge(category.icon) },
+        trailing = onDelete?.let { delete ->
+            { IconButton(onClick = delete) { Icon(TazIcons.Trash, contentDescription = "Delete ${category.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) } }
+        },
+        onClickLabel = "Edit",
+        onClick = onClick
+    )
 }
 
 /** Name, icon and template fields (label and type) of a custom category. */
@@ -253,7 +223,7 @@ private fun CategoryEditorDialog(
                         Surface(
                             onClick = { icon = choice },
                             shape = CircleShape,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(44.dp)
                         ) {
@@ -300,7 +270,7 @@ private fun TemplateFieldRow(template: FieldTemplate, onChange: (FieldTemplate) 
             IconButton(onClick = { typeOpen = true }) {
                 Icon(template.type.icon(), contentDescription = "Type: ${template.type.label}")
             }
-            DropdownMenu(expanded = typeOpen, onDismissRequest = { typeOpen = false }) {
+            TazMenu(expanded = typeOpen, onDismissRequest = { typeOpen = false }) {
                 FieldType.entries.forEach { type ->
                     DropdownMenuItem(
                         text = { Text(type.label) },

@@ -80,6 +80,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.zero7goat.taz.core.ui.countsAsUse
 import com.zero7goat.taz.core.ui.TazIcons
 import java.io.File
 import java.io.FileOutputStream
@@ -175,7 +176,7 @@ private fun permissionsFor(kind: AddKind): List<String> = when (kind) {
 @Composable
 private fun FullScreen(onDismiss: () -> Unit, content: @Composable BoxScope.() -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) { content() }
+        Box(Modifier.fillMaxSize().countsAsUse().background(Color.Black)) { content() }
     }
 }
 
@@ -255,6 +256,7 @@ fun VideoCaptureDialog(onCaptured: (File) -> Unit, onDismiss: () -> Unit) {
     val video = remember { VideoCapture.withOutput(recorder) }
     var recording by remember { mutableStateOf<Recording?>(null) }
     var seconds by remember { mutableIntStateOf(0) }
+    com.zero7goat.taz.core.ui.InUseWhile(recording != null)
     LaunchedEffect(recording) {
         seconds = 0
         while (recording != null) { delay(1000); seconds++ }
@@ -409,6 +411,7 @@ fun VoiceRecorderDialog(onCaptured: (File) -> Unit, onDismiss: () -> Unit) {
     var file by remember { mutableStateOf<File?>(null) }
     var seconds by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
+    com.zero7goat.taz.core.ui.InUseWhile(recorder != null)
     LaunchedEffect(recorder) {
         seconds = 0
         while (recorder != null) { delay(1000); seconds++ }

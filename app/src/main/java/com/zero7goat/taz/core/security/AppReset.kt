@@ -27,6 +27,11 @@ object AppReset {
             // Not initialised yet: nothing is scheduled.
         }
         app.getSystemService(NotificationManager::class.java)?.cancelAll()
+        try {
+            com.zero7goat.taz.core.NoteWidget.clear(app)
+        } catch (e: Exception) {
+            // No launcher widgets on this device.
+        }
         TazDatabase.closeAndForget()
         app.deleteDatabase(TazDatabase.DATABASE_NAME)
         app.deleteDatabase(TazDatabase.DECOY_DATABASE_NAME)

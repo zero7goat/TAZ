@@ -204,6 +204,8 @@ private fun readText(file: File): PreviewState =
  * time, so rendering and closing are serialized.
  */
 class PdfPreviewDocument private constructor(
+    /** The plain private copy being shown. */
+    val file: File,
     private val descriptor: ParcelFileDescriptor,
     private val renderer: PdfRenderer
 ) {
@@ -281,7 +283,7 @@ class PdfPreviewDocument private constructor(
             var descriptor: ParcelFileDescriptor? = null
             return try {
                 descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                PdfPreviewDocument(descriptor, PdfRenderer(descriptor))
+                PdfPreviewDocument(file, descriptor, PdfRenderer(descriptor))
             } catch (e: Exception) {
                 try {
                     descriptor?.close()
@@ -344,7 +346,7 @@ fun LazyListScope.previewItems(preview: PreviewState, fileName: String, pageWidt
                     onClick = onOpenViewer,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer
+                    color = MaterialTheme.colorScheme.surface
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         preview.lines.take(INLINE_TEXT_LINES).forEach { line ->

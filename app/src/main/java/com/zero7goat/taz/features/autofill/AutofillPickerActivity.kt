@@ -60,13 +60,10 @@ import androidx.fragment.app.FragmentActivity
 import com.zero7goat.taz.core.AppContainer
 import com.zero7goat.taz.core.security.AppLockManager
 import com.zero7goat.taz.core.security.ClipboardGuard
-import com.zero7goat.taz.core.settings.AppSettings
-import com.zero7goat.taz.core.ui.AppFonts
-import com.zero7goat.taz.core.ui.AppLockGate
+import com.zero7goat.taz.core.ui.LockedAppFrame
 import com.zero7goat.taz.core.ui.ItemLockGate
 import com.zero7goat.taz.core.ui.itemLockKey
 import com.zero7goat.taz.core.ui.TazIcons
-import com.zero7goat.taz.ui.theme.TAZTheme
 import kotlinx.coroutines.launch
 
 /**
@@ -90,7 +87,6 @@ class AutofillPickerActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         lock = AppContainer.lockManager(applicationContext)
-        val settingsRepository = AppContainer.settings(applicationContext)
         usernameIds = IntentCompat.getParcelableArrayListExtra(intent, EXTRA_USERNAME_IDS, AutofillId::class.java).orEmpty()
         passwordIds = IntentCompat.getParcelableArrayListExtra(intent, EXTRA_PASSWORD_IDS, AutofillId::class.java).orEmpty()
         otpIds = IntentCompat.getParcelableArrayListExtra(intent, EXTRA_OTP_IDS, AutofillId::class.java).orEmpty()
@@ -104,21 +100,15 @@ class AutofillPickerActivity : FragmentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            val settings by produceState<AppSettings?>(null) { settingsRepository.settings.collect { value = it } }
-            val loaded = settings ?: return@setContent
-            TAZTheme(themeMode = loaded.themeMode, fontFamily = AppFonts.familyFor(loaded.fontKey)) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
-                    AppLockGate(lock = lock, biometricEnabled = loaded.biometricEnabled, onLocked = {}) {
-                        PickerScreen(
-                            where = webDomain ?: AutofillMatcher.nameForPackage(packageName),
-                            webDomain = webDomain,
-                            packageName = packageName,
-                            preselected = preselected,
-                            onPick = ::finishWith,
-                            onClose = ::finish
-                        )
-                    }
-                }
+            LockedAppFrame {
+                PickerScreen(
+                    where = webDomain ?: AutofillMatcher.nameForPackage(packageName),
+                    webDomain = webDomain,
+                    packageName = packageName,
+                    preselected = preselected,
+                    onPick = ::finishWith,
+                    onClose = ::finish
+                )
             }
         }
     }
@@ -188,7 +178,7 @@ class AutofillPickerActivity : FragmentActivity() {
                     Row(
                         Modifier
                             .padding(top = 4.dp)
-                            .background(scheme.surfaceContainerHigh, RoundedCornerShape(50))
+                            .background(scheme.surface, RoundedCornerShape(50))
                             .padding(horizontal = 10.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -211,8 +201,8 @@ class AutofillPickerActivity : FragmentActivity() {
                 singleLine = true,
                 shape = RoundedCornerShape(50),
                 colors = TextFieldDefaults.colors(
-                    focusedContainerColor = scheme.surfaceContainerHigh,
-                    unfocusedContainerColor = scheme.surfaceContainerHigh,
+                    focusedContainerColor = scheme.surface,
+                    unfocusedContainerColor = scheme.surface,
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent
                 )
@@ -266,7 +256,7 @@ class AutofillPickerActivity : FragmentActivity() {
                                         .fillMaxWidth()
                                         .padding(bottom = 2.dp)
                                         .clip(RoundedCornerShape(top, top, bottom, bottom))
-                                        .background(scheme.surfaceContainer)
+                                        .background(scheme.surface)
                                         .clickable(onClickLabel = "Fill") { choose(entry) }
                                         .padding(horizontal = 14.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -311,7 +301,7 @@ class AutofillPickerActivity : FragmentActivity() {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
-                Modifier.size(64.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+                Modifier.size(64.dp).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(TazIcons.Key, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(28.dp))

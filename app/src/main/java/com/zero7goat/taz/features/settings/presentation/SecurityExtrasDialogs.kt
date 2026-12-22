@@ -159,7 +159,7 @@ fun RemindersDialog(expiryDays: Int, passwordMonths: Int, onExpiry: (Int) -> Uni
                     "Shown as notifications, worked out on this phone once a day. Their details are hidden on the lock screen.",
                     style = MaterialTheme.typography.bodyMedium
                 )
-                Text("Expiry dates (cards, IDs, licences)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.fillMaxWidth())
+                Text("Expiry dates (cards, IDs, files)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.fillMaxWidth())
                 listOf(0 to "Off", 7 to "A week before", 30 to "A month before", 60 to "Two months before").forEach { (d, label) ->
                     RadioRow(label, selected = expiryDays == d) { onExpiry(d) }
                 }

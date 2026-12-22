@@ -1,7 +1,5 @@
 package com.zero7goat.taz.ui.theme
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -29,12 +27,12 @@ private val LightColorScheme = lightColorScheme(
     onTertiary = White,
     tertiaryContainer = Gray100,
     onTertiaryContainer = Ink,
-    background = White,
+    background = PageLight,
     onBackground = Ink,
     surface = White,
     onSurface = Ink,
-    surfaceVariant = Gray150,
-    onSurfaceVariant = Gray500,
+    surfaceVariant = FillLight,
+    onSurfaceVariant = MutedLight,
     surfaceTint = Ink,
     inverseSurface = Gray800,
     inverseOnSurface = Gray100,
@@ -43,15 +41,15 @@ private val LightColorScheme = lightColorScheme(
     errorContainer = ErrorContainerLight,
     onErrorContainer = OnErrorContainerLight,
     outline = Gray400,
-    outlineVariant = Gray250,
+    outlineVariant = LineLight,
     scrim = Black,
     surfaceBright = White,
     surfaceDim = Gray200,
     surfaceContainerLowest = White,
-    surfaceContainerLow = Gray50,
-    surfaceContainer = Gray100,
-    surfaceContainerHigh = Gray150,
-    surfaceContainerHighest = Gray200
+    surfaceContainerLow = White,
+    surfaceContainer = White,
+    surfaceContainerHigh = White,
+    surfaceContainerHighest = FillLight
 )
 
 private val DarkColorScheme = darkColorScheme(
@@ -68,12 +66,12 @@ private val DarkColorScheme = darkColorScheme(
     onTertiary = Gray900,
     tertiaryContainer = Gray750,
     onTertiaryContainer = Gray100,
-    background = Gray900,
+    background = PageDark,
     onBackground = Gray100,
-    surface = Gray900,
+    surface = CardDark,
     onSurface = Gray100,
-    surfaceVariant = Gray700,
-    onSurfaceVariant = Gray350,
+    surfaceVariant = FillDark,
+    onSurfaceVariant = MutedDark,
     surfaceTint = Gray100,
     inverseSurface = Gray100,
     inverseOnSurface = Gray800,
@@ -82,15 +80,15 @@ private val DarkColorScheme = darkColorScheme(
     errorContainer = ErrorContainerDark,
     onErrorContainer = OnErrorContainerDark,
     outline = Gray450,
-    outlineVariant = Gray650,
+    outlineVariant = LineDark,
     scrim = Black,
     surfaceBright = Gray700,
-    surfaceDim = Gray900,
+    surfaceDim = PageDark,
     surfaceContainerLowest = Gray950,
-    surfaceContainerLow = Gray850,
-    surfaceContainer = Gray800,
-    surfaceContainerHigh = Gray750,
-    surfaceContainerHighest = Gray700
+    surfaceContainerLow = CardDark,
+    surfaceContainer = RaisedDark,
+    surfaceContainerHigh = RaisedDark,
+    surfaceContainerHighest = FillDark
 )
 
 // AMOLED = the dark scheme with true black backgrounds and slightly deeper surfaces.
@@ -99,14 +97,14 @@ private val AmoledColorScheme = DarkColorScheme.copy(
     secondaryContainer = AmoledSurfaceHighest,
     tertiaryContainer = AmoledSurfaceHigh,
     background = Black,
-    surface = Black,
-    surfaceVariant = AmoledSurfaceHigh,
+    surface = AmoledSurfaceContainer,
+    surfaceVariant = AmoledSurfaceHighest,
     outlineVariant = AmoledOutlineVariant,
     surfaceBright = AmoledSurfaceBright,
     surfaceDim = Black,
     surfaceContainerLowest = Black,
-    surfaceContainerLow = AmoledSurfaceLow,
-    surfaceContainer = AmoledSurfaceContainer,
+    surfaceContainerLow = AmoledSurfaceContainer,
+    surfaceContainer = AmoledSurfaceHigh,
     surfaceContainerHigh = AmoledSurfaceHigh,
     surfaceContainerHighest = AmoledSurfaceHighest
 )
@@ -125,62 +123,25 @@ fun ThemeMode.isDark(systemDark: Boolean): Boolean = when (this) {
 /** True while the theme in effect is dark: Dark, AMOLED, or System on a device that is currently dark. */
 val LocalDarkTheme = staticCompositionLocalOf { false }
 
-private const val ThemeFadeMillis = 220
-
-@Composable
-private fun animatedColor(target: Color): Color =
-    animateColorAsState(targetValue = target, animationSpec = tween(ThemeFadeMillis), label = "theme").value
-
 /**
- * The scheme with every role eased toward its new value, so changing the theme fades instead of
- * flashing. On first composition there is nothing to animate from, so the app opens in the right
- * theme immediately. Animator-duration settings are respected by the animation system.
+ * Wallpaper colours in the same roles as TAZ's own palettes: `background` is the soft page behind
+ * everything, `surface` is the card on it.
  */
-@Composable
-private fun ColorScheme.animated(): ColorScheme = copy(
-    primary = animatedColor(primary),
-    onPrimary = animatedColor(onPrimary),
-    primaryContainer = animatedColor(primaryContainer),
-    onPrimaryContainer = animatedColor(onPrimaryContainer),
-    inversePrimary = animatedColor(inversePrimary),
-    secondary = animatedColor(secondary),
-    onSecondary = animatedColor(onSecondary),
-    secondaryContainer = animatedColor(secondaryContainer),
-    onSecondaryContainer = animatedColor(onSecondaryContainer),
-    tertiary = animatedColor(tertiary),
-    onTertiary = animatedColor(onTertiary),
-    tertiaryContainer = animatedColor(tertiaryContainer),
-    onTertiaryContainer = animatedColor(onTertiaryContainer),
-    background = animatedColor(background),
-    onBackground = animatedColor(onBackground),
-    surface = animatedColor(surface),
-    onSurface = animatedColor(onSurface),
-    surfaceVariant = animatedColor(surfaceVariant),
-    onSurfaceVariant = animatedColor(onSurfaceVariant),
-    surfaceTint = animatedColor(surfaceTint),
-    inverseSurface = animatedColor(inverseSurface),
-    inverseOnSurface = animatedColor(inverseOnSurface),
-    error = animatedColor(error),
-    onError = animatedColor(onError),
-    errorContainer = animatedColor(errorContainer),
-    onErrorContainer = animatedColor(onErrorContainer),
-    outline = animatedColor(outline),
-    outlineVariant = animatedColor(outlineVariant),
-    scrim = animatedColor(scrim),
-    surfaceBright = animatedColor(surfaceBright),
-    surfaceDim = animatedColor(surfaceDim),
-    surfaceContainer = animatedColor(surfaceContainer),
-    surfaceContainerHigh = animatedColor(surfaceContainerHigh),
-    surfaceContainerHighest = animatedColor(surfaceContainerHighest),
-    surfaceContainerLow = animatedColor(surfaceContainerLow),
-    surfaceContainerLowest = animatedColor(surfaceContainerLowest)
-)
+private fun ColorScheme.grouped(dark: Boolean): ColorScheme = if (dark) {
+    copy(background = surfaceContainerLowest, surface = surfaceContainer, surfaceContainerLow = surfaceContainer, surfaceContainer = surfaceContainerHigh, surfaceVariant = surfaceContainerHighest)
+} else {
+    copy(
+        background = surfaceContainer, surface = surfaceContainerLowest, surfaceContainerLow = surfaceContainerLowest,
+        surfaceContainer = surfaceContainerLowest, surfaceContainerHigh = surfaceContainerLowest, surfaceVariant = surfaceContainerHigh
+    )
+}
 
 /**
  * TAZ theme. Uses the app's own palettes, or (when [dynamicColor] is on, Android 12+) the colours
  * Android derives from the wallpaper. AMOLED keeps its true-black background either way.
  *
  * @param themeMode the saved appearance setting. Defaults to following the system.
+ * @param accent the key of the chosen [Accent]; wallpaper colours win over it.
  * @param fontFamily the saved font, applied across the whole type scale. Defaults to the system font.
  */
 @Composable
@@ -188,28 +149,31 @@ fun TAZTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     fontFamily: FontFamily = FontFamily.Default,
     dynamicColor: Boolean = false,
+    accent: String = Accent.DEFAULT.key,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
     val isDark = themeMode.isDark(systemDark)
-    val target = when (themeMode) {
-        ThemeMode.SYSTEM -> if (systemDark) DarkColorScheme else LightColorScheme
-        ThemeMode.LIGHT -> LightColorScheme
-        ThemeMode.DARK -> DarkColorScheme
-        ThemeMode.AMOLED -> AmoledColorScheme
-    }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val chosen = if (dynamicColor && android.os.Build.VERSION.SDK_INT >= 31) {
-        when {
-            themeMode == ThemeMode.AMOLED -> androidx.compose.material3.dynamicDarkColorScheme(context)
-                .copy(background = AmoledColorScheme.background, surface = AmoledColorScheme.surface)
-            isDark -> androidx.compose.material3.dynamicDarkColorScheme(context)
-            else -> androidx.compose.material3.dynamicLightColorScheme(context)
+    // Built once per setting. A new scheme object redraws every screen, so it must not be made again
+    // on each pass, and it is swapped in one step instead of fading colour by colour.
+    val colorScheme = remember(themeMode, systemDark, dynamicColor, accent, context) {
+        if (dynamicColor && android.os.Build.VERSION.SDK_INT >= 31) {
+            when {
+                themeMode == ThemeMode.AMOLED -> androidx.compose.material3.dynamicDarkColorScheme(context).grouped(dark = true)
+                    .copy(background = Black, surface = AmoledColorScheme.surface)
+                isDark -> androidx.compose.material3.dynamicDarkColorScheme(context).grouped(dark = true)
+                else -> androidx.compose.material3.dynamicLightColorScheme(context).grouped(dark = false)
+            }
+        } else {
+            val base = when {
+                themeMode == ThemeMode.AMOLED -> AmoledColorScheme
+                isDark -> DarkColorScheme
+                else -> LightColorScheme
+            }
+            base.withAccent(Accent.fromKey(accent), isDark)
         }
-    } else {
-        target
     }
-    val colorScheme = chosen.animated()
     val typography = remember(fontFamily) { tazTypography(fontFamily) }
 
     CompositionLocalProvider(LocalDarkTheme provides isDark) {

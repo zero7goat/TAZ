@@ -38,7 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /** The versionCode whose "What's new" this build shows. */
-const val WHATS_NEW_VERSION = 10
+const val WHATS_NEW_VERSION = 11
 
 private class Page(val icon: ImageVector, val title: String, val text: String)
 
@@ -94,18 +94,18 @@ fun WelcomeScreen(onDone: (setUpLock: Boolean) -> Unit) {
     }
 }
 
-/** Shown once after updating to 2.6. */
+/** Shown once after updating to 2.7. */
 @Composable
 fun WhatsNewScreen(onDone: () -> Unit) {
     val items = remember {
         listOf(
-            Page(TazIcons.Pen, "Better sketches", "Pinch with two fingers to zoom, pages grow as you write, and there's a highlighter. Hold still at the end of a stroke to turn it into a straight line, circle or box."),
-            Page(TazIcons.Image, "Draw on photos", "Tap Draw on a photo in a note, or Draw on it on an image in Files, to mark it up. In Files the drawing is saved as a new copy."),
-            Page(TazIcons.Link, "Link notes together", "Type [[ in a note to link another note. A note shows the notes that link to it under Linked from."),
-            Page(TazIcons.Checkbox, "Better checklists", "Drag items by the handle, swipe left to delete, and ticked items move to the bottom (you can turn that off in Settings > Organise)."),
-            Page(TazIcons.Copy, "Find duplicate files", "Settings > Organise > Storage finds files stored more than once and moves the extra copies to the trash."),
-            Page(TazIcons.Key, "Nicer autofill", "Autofill suggestions show each login's icon and colour, and the Fill with TAZ screen is easier to read."),
-            Page(TazIcons.Info, "Coming from 2.4 or older?", "2.5 added sketches, attachments, icons and colours for folders and logins, and the Storage page.")
+            Page(TazIcons.Palette, "A cleaner, faster TAZ", "Every page is redrawn: your items sit on simple cards, search is behind the magnifier, and + adds something new. Pick your colour in Settings > Appearance."),
+            Page(TazIcons.Notes, "Notes do more", "Tap + for headings, tables and code. The ⋮ menu has find and replace, sections, text size, and sharing as a PDF or picture. New > Journal opens a page for each day."),
+            Page(TazIcons.Home, "A note on your home screen", "Add the TAZ note widget and tick your checklist there. Long-press the TAZ icon to search."),
+            Page(TazIcons.Search, "Search finds words in files", "TAZ reads PDFs, text files and English text in photos, only on this phone."),
+            Page(TazIcons.File, "Tools for files", "Open a PDF to sign it or change its pages, or a picture to crop it or black something out. Select files to join or zip them."),
+            Page(TazIcons.Key, "Handy login extras", "Recovery codes you tick off, a code to join your Wi-Fi, and passwords that are easy to say."),
+            Page(TazIcons.Shield, "Security check-up", "Settings > Security shows what protects TAZ and when it was unlocked. Under Backup you can test a backup.")
         )
     }
     Column(
@@ -115,7 +115,7 @@ fun WhatsNewScreen(onDone: () -> Unit) {
             .padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("What's new in TAZ 2.6", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(vertical = 16.dp))
+        Text("What's new in TAZ 2.7", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(vertical = 16.dp))
         Column(
             Modifier
                 .weight(1f)

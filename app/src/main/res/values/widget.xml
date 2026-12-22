@@ -4,6 +4,9 @@
     <string name="widget_codes">2FA codes</string>
     <string name="widget_lock">Lock</string>
     <string name="widget_description">Quick actions for TAZ. Shows nothing from your vault.</string>
+    <string name="widget_note_label">TAZ note</string>
+    <string name="widget_note_description">One note on your home screen, with a checklist you can tick.</string>
+    <string name="widget_note_choose">Tap to choose a note</string>
     <style name="TazWidgetButton">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">match_parent</item>

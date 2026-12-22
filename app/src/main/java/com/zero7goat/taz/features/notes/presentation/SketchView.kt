@@ -14,6 +14,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import com.zero7goat.taz.features.notes.domain.ShapeRecognizer
+import com.zero7goat.taz.features.notes.domain.SketchLines
 import com.zero7goat.taz.features.notes.domain.Sketches
 import kotlin.math.hypot
 import kotlin.math.max
@@ -29,6 +30,7 @@ import kotlin.math.min
  *
  * - Two fingers zoom and move the page. Once a stylus is used, single finger touches are ignored
  *   (resting a palm doesn't draw), and the stylus eraser end or button erases.
+ * - Lines and arrows are dragged out; text is placed with a tap and moved like any stroke.
  * - Holding still at the end of a stroke turns it into a clean line, circle, ellipse or rectangle.
  * - The highlighter goes under the ink, so it never covers writing.
  * - A paper sketch grows when you write near its bottom. On a photo, the page is the photo.
@@ -36,13 +38,26 @@ import kotlin.math.min
 @SuppressLint("ViewConstructor")
 class SketchView(context: Context) : View(context) {
 
-    enum class Tool { PEN, MARKER, HIGHLIGHTER, ERASER }
+    enum class Tool { PEN, MARKER, HIGHLIGHTER, ERASER, LINE, ARROW, TEXT, MOVE }
 
-    private class Stroke(val tool: Tool, val color: Int, val width: Float, val points: FloatArray, val smooth: Boolean)
+    /** A finished stroke. For typed text, [text] is set, [points] is its top left and [width] its size. */
+    private class Stroke(val tool: Tool, val color: Int, val width: Float, val points: FloatArray, val smooth: Boolean, val text: String? = null)
+
+    /** One step that can be undone. */
+    private sealed interface Edit {
+        class Add(val stroke: Stroke) : Edit
+        class Replace(val index: Int, val old: Stroke, val new: Stroke) : Edit
+        class Remove(val index: Int, val stroke: Stroke) : Edit
+    }
 
     var paper: Sketches.Paper = Sketches.Paper.PLAIN
         set(value) { field = value; invalidate() }
     var tool: Tool = Tool.PEN
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value != Tool.MOVE) select(-1)
+        }
     var inkColor: Int = Color.BLACK
     /** 0, 1 or 2: thin, medium, thick. */
     var sizeLevel: Int = 1
@@ -51,6 +66,11 @@ class SketchView(context: Context) : View(context) {
     var onHistoryChanged: (() -> Unit)? = null
     /** Called with the zoom (1 = the page fits) whenever it changes. */
     var onZoomChanged: ((Float) -> Unit)? = null
+
+    /** Called when the text tool taps the page: with the text already there, or null for new text. */
+    var onTextTap: ((String?) -> Unit)? = null
+    /** Called when something is picked with the move tool, or let go. */
+    var onSelectionChanged: ((Boolean) -> Unit)? = null
 
     /** The page's height in sketch pixels; its width is always [Sketches.WIDTH]. */
     var sheetHeight: Int = Sketches.HEIGHT
@@ -62,7 +82,20 @@ class SketchView(context: Context) : View(context) {
     private var photo: Bitmap? = null
 
     private val strokes = ArrayList<Stroke>()
-    private val undone = ArrayList<Stroke>()
+    private val edits = ArrayList<Edit>()
+    private val undone = ArrayList<Edit>()
+
+    // Text tool: where the page was tapped, and the text being changed (-1: a new one).
+    private var textX = 0f
+    private var textY = 0f
+    private var textIndex = -1
+
+    // Move tool: the picked stroke, and while it is dragged or resized, how it looks right now.
+    private var selected = -1
+    private var moving: Stroke? = null
+    private var resizing = false
+    private var fromX = 0f
+    private var fromY = 0f
 
     // The stroke being drawn, in sketch coordinates.
     private var points = FloatArray(512)
@@ -113,11 +146,14 @@ class SketchView(context: Context) : View(context) {
     private val patternPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1F2B4A73; strokeWidth = 2f }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x402B4A73 }
     private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x14000000; style = Paint.Style.STROKE; strokeWidth = 2f }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val selectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SELECT_COLOR; style = Paint.Style.STROKE }
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SELECT_COLOR }
 
-    val canUndo: Boolean get() = strokes.isNotEmpty()
+    val canUndo: Boolean get() = edits.isNotEmpty()
     val canRedo: Boolean get() = undone.isNotEmpty()
     /** True once anything was drawn or erased in this session. */
-    val hasChanges: Boolean get() = strokes.isNotEmpty()
+    val hasChanges: Boolean get() = edits.isNotEmpty()
     val zoom: Float get() = if (fitScale == 0f) 1f else scale / fitScale
 
     init {
@@ -144,8 +180,15 @@ class SketchView(context: Context) : View(context) {
     }
 
     fun undo() {
-        if (strokes.isEmpty()) return
-        undone.add(strokes.removeAt(strokes.lastIndex))
+        if (edits.isEmpty()) return
+        select(-1)
+        val edit = edits.removeAt(edits.lastIndex)
+        when (edit) {
+            is Edit.Add -> strokes.removeAt(strokes.lastIndex)
+            is Edit.Replace -> strokes[edit.index] = edit.old
+            is Edit.Remove -> strokes.add(edit.index, edit.stroke)
+        }
+        undone.add(edit)
         rebuildLayer()
         invalidate()
         onHistoryChanged?.invoke()
@@ -153,11 +196,191 @@ class SketchView(context: Context) : View(context) {
 
     fun redo() {
         if (undone.isEmpty()) return
-        val stroke = undone.removeAt(undone.lastIndex)
-        strokes.add(stroke)
-        drawStroke(layerCanvas, stroke)
+        select(-1)
+        apply(undone.removeAt(undone.lastIndex))
+    }
+
+    /** Makes a new change, which ends any chance to redo. */
+    private fun commit(edit: Edit) {
+        undone.clear()
+        apply(edit)
+    }
+
+    private fun apply(edit: Edit) {
+        when (edit) {
+            is Edit.Add -> strokes.add(edit.stroke)
+            is Edit.Replace -> strokes[edit.index] = edit.new
+            is Edit.Remove -> strokes.removeAt(edit.index)
+        }
+        edits.add(edit)
+        // A new stroke goes on top of what is there; anything else needs the page drawn again.
+        if (edit is Edit.Add) drawStroke(layerCanvas, edit.stroke) else rebuildLayer()
         invalidate()
         onHistoryChanged?.invoke()
+    }
+
+    // ---------- text ----------
+
+    /** Puts [text] where the page was tapped, or changes the tapped text. Empty text removes it. */
+    fun placeText(text: String) {
+        val clean = text.trimEnd()
+        val old = strokes.getOrNull(textIndex)
+        when {
+            old != null && clean.isEmpty() -> commit(Edit.Remove(textIndex, old))
+            old != null && clean == old.text && inkColor == old.color -> Unit
+            old != null -> commit(Edit.Replace(textIndex, old, fitted(Stroke(Tool.TEXT, inkColor, old.width, old.points, false, clean))))
+            clean.isNotEmpty() -> commit(Edit.Add(fitted(Stroke(Tool.TEXT, inkColor, TEXT_SIZES[sizeLevel.coerceIn(0, 2)], floatArrayOf(textX, textY - TEXT_SIZES[sizeLevel.coerceIn(0, 2)] / 2), false, clean))))
+        }
+        textIndex = -1
+    }
+
+    /** Text that would run off the page starts further left, and gets smaller if it still doesn't fit. */
+    private fun fitted(stroke: Stroke): Stroke {
+        val room = Sketches.WIDTH - 2 * TEXT_MARGIN
+        val wide = boundsOf(stroke).width()
+        val size = if (wide > room) stroke.width * room / wide else stroke.width
+        val x = stroke.points[0].coerceIn(TEXT_MARGIN, max(TEXT_MARGIN, Sketches.WIDTH - TEXT_MARGIN - min(wide, room)))
+        val y = stroke.points[1].coerceIn(0f, max(0f, sheetHeight - size * 1.3f))
+        return Stroke(stroke.tool, stroke.color, size, floatArrayOf(x, y), false, stroke.text)
+    }
+
+    // ---------- moving ----------
+
+    fun deleteSelected() {
+        val stroke = strokes.getOrNull(selected) ?: return
+        val index = selected
+        select(-1)
+        commit(Edit.Remove(index, stroke))
+    }
+
+    private fun select(index: Int) {
+        moving = null
+        resizing = false
+        if (selected == index) return
+        selected = index
+        invalidate()
+        onSelectionChanged?.invoke(index >= 0)
+    }
+
+    private fun boundsOf(stroke: Stroke): RectF {
+        val p = stroke.points
+        if (stroke.text != null) {
+            textPaint.textSize = stroke.width
+            val lines = stroke.text.split('\n')
+            return RectF(p[0], p[1], p[0] + lines.maxOf { textPaint.measureText(it) }, p[1] + lines.size * stroke.width * LINE_HEIGHT)
+        }
+        val box = RectF(p[0], p[1], p[0], p[1])
+        for (i in 1 until p.size / 2) box.union(p[i * 2], p[i * 2 + 1])
+        box.inset(-stroke.width / 2, -stroke.width / 2)
+        return box
+    }
+
+    /** The topmost stroke at ([x], [y]) that can still be seen there, or -1. */
+    private fun strokeAt(x: Float, y: Float, textOnly: Boolean = false): Int {
+        val reach = 18f * resources.displayMetrics.density / scale
+        for (i in strokes.lastIndex downTo 0) {
+            val stroke = strokes[i]
+            if (stroke.tool == Tool.ERASER || (textOnly && stroke.text == null)) continue
+            val box = boundsOf(stroke).apply { inset(-reach, -reach) }
+            if (!box.contains(x, y)) continue
+            if (stroke.text != null) return i
+            val p = stroke.points
+            val near = reach + stroke.width / 2
+            val hit = if (p.size == 2) true else (1 until p.size / 2).any { k ->
+                distanceToSegment(x, y, p[k * 2 - 2], p[k * 2 - 1], p[k * 2], p[k * 2 + 1]) <= near
+            }
+            if (hit && hasInk(x, y, near)) return i
+        }
+        return -1
+    }
+
+    private fun distanceToSegment(x: Float, y: Float, x1: Float, y1: Float, x2: Float, y2: Float): Float {
+        val dx = x2 - x1
+        val dy = y2 - y1
+        val length = dx * dx + dy * dy
+        val t = if (length == 0f) 0f else (((x - x1) * dx + (y - y1) * dy) / length).coerceIn(0f, 1f)
+        return hypot(x - x1 - t * dx, y - y1 - t * dy)
+    }
+
+    /** False where everything was erased, so a stroke that is gone can't be picked. */
+    private fun hasInk(x: Float, y: Float, reach: Float): Boolean {
+        val left = (x - reach).toInt().coerceIn(0, layer.width - 1)
+        val top = (y - reach).toInt().coerceIn(0, layer.height - 1)
+        val w = (reach * 2).toInt().coerceIn(1, layer.width - left)
+        val h = (reach * 2).toInt().coerceIn(1, layer.height - top)
+        val pixels = IntArray(w * h)
+        layer.getPixels(pixels, 0, w, left, top, w, h)
+        return pixels.any { (it ushr 24) != 0 }
+    }
+
+    /** Touches of the text and move tools. */
+    private fun handlePick(event: MotionEvent) {
+        val x = toSheetX(event.x)
+        val y = toSheetY(event.y)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                fromX = x
+                fromY = y
+                if (tool == Tool.TEXT) return
+                val box = strokes.getOrNull(selected)?.let(::boundsOf)
+                resizing = box != null && hypot(x - box.right, y - box.bottom) < HANDLE_REACH * resources.displayMetrics.density / scale
+                if (!resizing && (box == null || !box.contains(x, y))) select(strokeAt(x, y))
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val old = strokes.getOrNull(selected) ?: return
+                if (tool == Tool.TEXT) return
+                val slop = 6f * resources.displayMetrics.density / scale
+                val first = moving == null
+                if (first && hypot(x - fromX, y - fromY) < slop) return
+                moving = if (resizing) resized(old, x, y) else moved(old, x - fromX, y - fromY)
+                // The page without the stroke, which is drawn on top while it moves.
+                if (first) rebuildLayer(skip = selected)
+                invalidate()
+            }
+            MotionEvent.ACTION_UP -> {
+                if (tool == Tool.TEXT) {
+                    val far = hypot(x - fromX, y - fromY) > 16f * resources.displayMetrics.density / scale
+                    if (far || x !in 0f..Sketches.WIDTH.toFloat() || y !in 0f..sheetHeight.toFloat()) return
+                    textX = x
+                    textY = y
+                    textIndex = strokeAt(x, y, textOnly = true)
+                    onTextTap?.invoke(strokes.getOrNull(textIndex)?.text)
+                    return
+                }
+                val now = moving ?: return
+                moving = null
+                commit(Edit.Replace(selected, strokes[selected], now))
+            }
+            MotionEvent.ACTION_CANCEL -> cancelMove()
+        }
+    }
+
+    private fun cancelMove() {
+        if (moving == null) return
+        moving = null
+        rebuildLayer()
+        invalidate()
+    }
+
+    private fun moved(stroke: Stroke, dx: Float, dy: Float): Stroke {
+        // Some of it always stays on the page.
+        val box = boundsOf(stroke)
+        val keep = 40f
+        val mx = dx.coerceIn(keep - box.right, max(keep - box.right, Sketches.WIDTH - keep - box.left))
+        val my = dy.coerceIn(keep - box.bottom, max(keep - box.bottom, sheetHeight - keep - box.top))
+        return Stroke(stroke.tool, stroke.color, stroke.width, FloatArray(stroke.points.size) { stroke.points[it] + if (it % 2 == 0) mx else my }, stroke.smooth, stroke.text)
+    }
+
+    private fun resized(stroke: Stroke, x: Float, y: Float): Stroke {
+        val box = boundsOf(stroke)
+        val before = hypot(box.width(), box.height()).coerceAtLeast(1f)
+        val factor = (hypot(max(0f, x - box.left), max(0f, y - box.top)) / before).coerceIn(MIN_SIZE / before, 12f)
+        val points = if (stroke.text != null) stroke.points else FloatArray(stroke.points.size) {
+            val origin = if (it % 2 == 0) box.left else box.top
+            origin + (stroke.points[it] - origin) * factor
+        }
+        return Stroke(stroke.tool, stroke.color, (stroke.width * factor).coerceIn(2f, 600f), points, stroke.smooth, stroke.text)
     }
 
     /** Back to the whole page width, at the top. */
@@ -209,6 +432,7 @@ class SketchView(context: Context) : View(context) {
         // The ink and the live stroke share one offscreen layer, so erasing clears only ink.
         val saved = canvas.saveLayer(0f, 0f, w, h, null)
         canvas.drawBitmap(layer, 0f, 0f, null)
+        moving?.let { drawStroke(canvas, it) }
         if (drawing && count > 0) {
             val paint = paintFor(liveTool, inkColor, widthFor(liveTool))
             canvas.drawPath(livePath, paint)
@@ -224,7 +448,17 @@ class SketchView(context: Context) : View(context) {
             }
         }
         canvas.restoreToCount(saved)
+        (moving ?: strokes.getOrNull(selected))?.let { drawSelection(canvas, boundsOf(it)) }
         canvas.restore()
+    }
+
+    private fun drawSelection(canvas: Canvas, box: RectF) {
+        val density = resources.displayMetrics.density / scale
+        selectPaint.strokeWidth = 1.5f * density
+        selectPaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f * density, 4f * density), 0f)
+        canvas.drawRect(box, selectPaint)
+        canvas.drawCircle(box.right, box.bottom, 9f * density, paperPaint)
+        canvas.drawCircle(box.right, box.bottom, 7f * density, handlePaint)
     }
 
     private fun drawPaperPattern(canvas: Canvas, h: Float) {
@@ -273,15 +507,22 @@ class SketchView(context: Context) : View(context) {
             if (drawing) cancelStroke()
             return true
         }
+        val penErases = type == MotionEvent.TOOL_TYPE_ERASER || (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
+        if ((tool == Tool.TEXT || tool == Tool.MOVE) && !drawing && !penErases) {
+            handlePick(event)
+            return true
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 requestUnbufferedDispatch(event)
                 parent?.requestDisallowInterceptTouchEvent(true)
-                val erasing = type == MotionEvent.TOOL_TYPE_ERASER ||
-                    (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
-                startStroke(if (erasing) Tool.ERASER else tool, toSheetX(event.x), toSheetY(event.y))
+                startStroke(if (penErases) Tool.ERASER else tool, toSheetX(event.x), toSheetY(event.y))
             }
             MotionEvent.ACTION_MOVE -> {
+                if (drawing && (liveTool == Tool.LINE || liveTool == Tool.ARROW)) {
+                    stretchTo(toSheetX(event.x), toSheetY(event.y))
+                    return true
+                }
                 if (!drawing || snapped) return true
                 for (h in 0 until event.historySize) {
                     addPoint(toSheetX(event.getHistoricalX(0, h)), toSheetY(event.getHistoricalY(0, h)))
@@ -305,6 +546,7 @@ class SketchView(context: Context) : View(context) {
 
     private fun handleGesture(event: MotionEvent) {
         if (drawing) cancelStroke()
+        cancelMove()
         // Focus and spread of the fingers still down.
         val skip = if (event.actionMasked == MotionEvent.ACTION_POINTER_UP) event.actionIndex else -1
         var sumX = 0f
@@ -422,16 +664,31 @@ class SketchView(context: Context) : View(context) {
         count++
     }
 
+    /** The live line or arrow, from where the pen went down to ([x], [y]). */
+    private fun stretchTo(x: Float, y: Float) {
+        val p = if (liveTool == Tool.ARROW) SketchLines.arrow(restX, restY, x, y, widthFor(liveTool)) else SketchLines.line(restX, restY, x, y)
+        count = 0
+        for (i in 0 until p.size / 2) appendRaw(p[i * 2], p[i * 2 + 1])
+        livePath.reset()
+        livePath.moveTo(p[0], p[1])
+        for (i in 1 until p.size / 2) livePath.lineTo(p[i * 2], p[i * 2 + 1])
+        snapped = true
+        invalidate()
+    }
+
     private fun finishStroke() {
         removeCallbacks(snapCheck)
         drawing = false
-        if (count == 0) return
-        val stroke = Stroke(liveTool, inkColor, widthFor(liveTool), points.copyOf(count * 2), smooth = !snapped)
+        val ruled = liveTool == Tool.LINE || liveTool == Tool.ARROW
+        // A tap with a line tool draws nothing.
+        if (count == 0 || (ruled && (!snapped || hypot(points[2] - points[0], points[3] - points[1]) < 12f))) {
+            cancelStroke()
+            return
+        }
+        val stroke = Stroke(if (ruled) Tool.PEN else liveTool, inkColor, widthFor(liveTool), points.copyOf(count * 2), smooth = !snapped)
         var lowest = 0f
         for (i in 0 until count) lowest = max(lowest, points[i * 2 + 1])
-        strokes.add(stroke)
-        undone.clear()
-        drawStroke(layerCanvas, stroke)
+        commit(Edit.Add(stroke))
         livePath.reset()
         count = 0
         snapped = false
@@ -440,7 +697,6 @@ class SketchView(context: Context) : View(context) {
             resizeSheet(min(sheetHeight + Sketches.GROW_STEP, Sketches.MAX_HEIGHT))
         }
         invalidate()
-        onHistoryChanged?.invoke()
     }
 
     private fun cancelStroke() {
@@ -466,7 +722,7 @@ class SketchView(context: Context) : View(context) {
     }
 
     private fun widthFor(strokeTool: Tool): Float = when (strokeTool) {
-        Tool.PEN -> floatArrayOf(4f, 8f, 16f)[sizeLevel.coerceIn(0, 2)]
+        Tool.PEN, Tool.LINE, Tool.ARROW, Tool.TEXT, Tool.MOVE -> floatArrayOf(4f, 8f, 16f)[sizeLevel.coerceIn(0, 2)]
         Tool.MARKER -> floatArrayOf(22f, 36f, 56f)[sizeLevel.coerceIn(0, 2)]
         Tool.HIGHLIGHTER -> floatArrayOf(28f, 44f, 64f)[sizeLevel.coerceIn(0, 2)]
         Tool.ERASER -> floatArrayOf(24f, 50f, 100f)[sizeLevel.coerceIn(0, 2)]
@@ -487,7 +743,7 @@ class SketchView(context: Context) : View(context) {
             strokeWidth = width
             strokeCap = Paint.Cap.SQUARE
         }
-        Tool.PEN -> inkPaint.apply {
+        Tool.PEN, Tool.LINE, Tool.ARROW, Tool.TEXT, Tool.MOVE -> inkPaint.apply {
             this.color = color
             alpha = 0xFF
             strokeWidth = width
@@ -496,6 +752,14 @@ class SketchView(context: Context) : View(context) {
     }
 
     private fun drawStroke(target: Canvas, stroke: Stroke) {
+        if (stroke.text != null) {
+            textPaint.color = stroke.color
+            textPaint.textSize = stroke.width
+            stroke.text.split('\n').forEachIndexed { i, line ->
+                target.drawText(line, stroke.points[0], stroke.points[1] + stroke.width * (i * LINE_HEIGHT + 1f), textPaint)
+            }
+            return
+        }
         val paint = paintFor(stroke.tool, stroke.color, stroke.width)
         val p = stroke.points
         val n = p.size / 2
@@ -521,14 +785,14 @@ class SketchView(context: Context) : View(context) {
         target.drawPath(path, paint)
     }
 
-    private fun rebuildLayer() {
+    private fun rebuildLayer(skip: Int = -1) {
         layer.eraseColor(Color.TRANSPARENT)
         base?.let { b ->
             // An earlier sketch keeps its scale: its width is the page width.
             val h = Sketches.WIDTH.toFloat() * b.height / b.width.coerceAtLeast(1)
             layerCanvas.drawBitmap(b, null, RectF(0f, 0f, Sketches.WIDTH.toFloat(), h), null)
         }
-        strokes.forEach { drawStroke(layerCanvas, it) }
+        strokes.forEachIndexed { i, stroke -> if (i != skip) drawStroke(layerCanvas, stroke) }
     }
 
     private fun isBlank(bitmap: Bitmap): Boolean {
@@ -547,5 +811,11 @@ class SketchView(context: Context) : View(context) {
 
     private companion object {
         const val SNAP_HOLD_MS = 550L
+        val TEXT_SIZES = floatArrayOf(44f, 68f, 104f)
+        const val LINE_HEIGHT = 1.25f
+        const val TEXT_MARGIN = 12f
+        const val HANDLE_REACH = 26f
+        const val MIN_SIZE = 24f
+        const val SELECT_COLOR = 0xFF1F4FD1.toInt()
     }
 }

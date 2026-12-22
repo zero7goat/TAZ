@@ -44,65 +44,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** The app logo above a large screen title. The title is exposed to screen readers as a heading. */
-@Composable
-fun ScreenHeader(
-    title: String,
-    modifier: Modifier = Modifier,
-    actions: @Composable RowScope.() -> Unit = {}
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 8.dp, top = 16.dp)
-    ) {
-        TazLogo(height = 28.dp, contentDescription = null)
-        Spacer(Modifier.height(14.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = title,
-                modifier = Modifier.weight(1f).semantics { heading() },
-                color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.SemiBold)
-            )
-            actions()
-        }
-    }
-}
-
-/** Visual-only search bar. Real search arrives with the data layer. */
-@Composable
-fun SearchPill(hint: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = TazIcons.Search,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = hint,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyLarge
-            )
-        }
-    }
-}
-
 @Composable
 fun EmptyState(
     icon: ImageVector,
@@ -122,7 +63,7 @@ fun EmptyState(
         Box(
             modifier = Modifier
                 .size(72.dp)
-                .background(MaterialTheme.colorScheme.surfaceContainer, CircleShape),
+                .background(MaterialTheme.colorScheme.surface, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -154,73 +95,7 @@ fun EmptyState(
     }
 }
 
-/**
- * Shared layout for Notes, Passwords and Files: header, search bar, empty state and an
- * extended action button. When real data exists, the empty state becomes the fallback
- * for an empty list.
- */
-@Composable
-fun CollectionScreen(
-    title: String,
-    searchHint: String,
-    emptyIcon: ImageVector,
-    emptyTitle: String,
-    emptyMessage: String,
-    fabLabel: String,
-    onFabClick: () -> Unit,
-    onNewFolderClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(modifier = modifier) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            ScreenHeader(title)
-            Spacer(Modifier.height(16.dp))
-            SearchPill(hint = searchHint)
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(bottom = 48.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                EmptyState(
-                    icon = emptyIcon,
-                    title = emptyTitle,
-                    message = emptyMessage,
-                    actionLabel = "New folder",
-                    onAction = onNewFolderClick
-                )
-            }
-        }
-        TazFab(
-            label = fabLabel,
-            onClick = onFabClick,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(16.dp)
-        )
-    }
-}
-
-/** TAZ's primary extended action button. */
-@Composable
-fun TazFab(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    ExtendedFloatingActionButton(
-        onClick = onClick,
-        modifier = modifier,
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        shape = RoundedCornerShape(18.dp),
-        elevation = FloatingActionButtonDefaults.elevation(
-            defaultElevation = 2.dp,
-            pressedElevation = 2.dp
-        ),
-        icon = { Icon(imageVector = TazIcons.Plus, contentDescription = null) },
-        text = { Text(label) }
-    )
-}
-
-/** A working single-line search field styled like [SearchPill]. */
+/** A working single-line search field for sheets and dialogs. */
 @Composable
 fun SearchField(state: TextFieldState, hint: String, modifier: Modifier = Modifier) {
     Surface(
@@ -228,7 +103,7 @@ fun SearchField(state: TextFieldState, hint: String, modifier: Modifier = Modifi
             .fillMaxWidth()
             .padding(horizontal = 20.dp),
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer
+        color = MaterialTheme.colorScheme.surfaceVariant
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),

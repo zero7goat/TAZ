@@ -66,16 +66,20 @@ import com.zero7goat.taz.core.ui.TazIcons
 import com.zero7goat.taz.core.ui.showUndo
 import com.zero7goat.taz.features.notes.data.NoteImageStore
 import com.zero7goat.taz.features.notes.domain.Checklists
+import com.zero7goat.taz.features.notes.domain.NoteHeading
 import com.zero7goat.taz.features.notes.domain.NoteLinks
+import com.zero7goat.taz.features.notes.domain.NoteStructure
+import com.zero7goat.taz.features.notes.domain.NoteTables
 import com.zero7goat.taz.features.notes.domain.Sketches
 
 // Supported syntax (stored as plain text in the note body):
 //   **bold**   *italic*   ==highlight==   [text](https://address)   [title](note:<id>)
 //   > quote    - [ ] task    - [x] done task
 //   ![image](note-image:<generated name>)   on a line of its own: an image stored in TAZ
+//   # heading (also ## and ###), tables of `| a | b |` lines, and code between ``` lines
 // This is a small, deliberate subset, not a full Markdown implementation.
 
-private sealed interface Block {
+internal sealed interface Block {
     data class Paragraph(val text: String) : Block
     data class Quote(val text: String) : Block
     data class Task(val lineIndex: Int, val checked: Boolean, val text: String) : Block
@@ -84,6 +88,10 @@ private sealed interface Block {
     data class Image(val lineIndex: Int, val name: String) : Block
     data class Sketch(val lineIndex: Int, val ref: Sketches.Ref) : Block
     data object Blank : Block
+    data class Heading(val heading: NoteHeading) : Block
+    /** Lines [first]..[last] of the note, and the cells in them (header first). */
+    data class Table(val first: Int, val last: Int, val rows: List<List<String>>) : Block
+    data class Code(val text: String) : Block
 }
 
 /** Another note a link points to, as the reader may see it. */
@@ -93,15 +101,33 @@ private val TaskPattern = Regex("^\\s*[-*] \\[([ xX])\\] ?(.*)$")
 private val QuotePattern = Regex("^>\\s?(.*)$")
 private val SafeUrlPattern = Regex("^https?://[^\\s/?#]+\\.[^\\s/?#]+\\S*$", RegexOption.IGNORE_CASE)
 
-private fun parseBlocks(source: String): List<Block> {
-    val lines = source.split('\n').mapIndexed { index, rawLine ->
-        val line = rawLine.trimEnd('\r')
+internal fun parseBlocks(source: String): List<Block> {
+    val raw = source.split('\n')
+    val lines = ArrayList<Block>(raw.size)
+    var next = 0
+    while (next < raw.size) {
+        val index = next++
+        val line = raw[index].trimEnd('\r')
+        val codeEnd = NoteStructure.codeEnd(raw, index)
+        if (codeEnd != null) {
+            lines += Block.Code(raw.subList(index + 1, codeEnd).joinToString("\n"))
+            next = codeEnd + 1
+            continue
+        }
+        val tableEnd = NoteStructure.tableEnd(raw, index)
+        if (tableEnd != null) {
+            lines += Block.Table(index, tableEnd, NoteTables.parse(raw.subList(index, tableEnd + 1)))
+            next = tableEnd + 1
+            continue
+        }
+        val heading = NoteStructure.heading(line)
         val task = TaskPattern.matchEntire(line)
         val quote = QuotePattern.matchEntire(line)
         val sketch = Sketches.parse(line)
         val imageName = NoteImageStore.imageNameInLine(line)
-        when {
+        lines += when {
             line.isBlank() -> Block.Blank
+            heading != null -> Block.Heading(NoteHeading(index, heading.first, heading.second))
             sketch != null -> Block.Sketch(index, sketch)
             imageName != null -> Block.Image(index, imageName)
             task != null -> Block.Task(
@@ -136,7 +162,7 @@ private fun parseBlocks(source: String): List<Block> {
  * open in the browser; links to other notes call [onOpenNote].
  */
 @Composable
-fun MarkdownText(
+internal fun MarkdownText(
     source: String,
     onSourceChange: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -147,7 +173,15 @@ fun MarkdownText(
     /** Notes that links can point to, by id. */
     noteLinks: Map<String, NoteLinkTarget> = emptyMap(),
     onOpenNote: ((String) -> Unit)? = null,
-    tickedToBottom: Boolean = true
+    tickedToBottom: Boolean = true,
+    /** Headings whose sections are folded away (see [NoteHeading.foldKey]). */
+    folded: Set<String> = emptySet(),
+    onToggleFold: (NoteHeading) -> Unit = {},
+    /** The line of the heading to scroll to, or null. */
+    jumpToLine: Int? = null,
+    onJumped: () -> Unit = {},
+    onEditTable: ((Block.Table) -> Unit)? = null,
+    onCopyCode: (String) -> Unit = {}
 ) {
     val uriHandler = LocalUriHandler.current
     val openLink: (String) -> Unit = { url ->
@@ -165,8 +199,32 @@ fun MarkdownText(
     val undoScope = rememberCoroutineScope()
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        var hiddenUnder = 0 // level of the folded heading whose section is being skipped, or 0
         blocks.forEach { block ->
+            if (hiddenUnder > 0 && !(block is Block.Heading && block.heading.level <= hiddenUnder)) return@forEach
+            hiddenUnder = 0
             when (block) {
+                is Block.Heading -> {
+                    val isFolded = block.heading.foldKey in folded
+                    if (isFolded) hiddenUnder = block.heading.level
+                    HeadingRow(
+                        heading = block.heading,
+                        text = remember(block.heading.title, highlightColor, links) { inlineText(block.heading.title, highlightColor, links) },
+                        folded = isFolded,
+                        onToggle = { onToggleFold(block.heading) },
+                        jump = jumpToLine == block.heading.line,
+                        onJumped = onJumped
+                    )
+                }
+
+                is Block.Table -> NoteTable(
+                    rows = block.rows,
+                    onEdit = onEditTable?.let { edit -> { edit(block) } },
+                    render = { remember(it, highlightColor, links) { inlineText(it, highlightColor, links) } }
+                )
+
+                is Block.Code -> CodeBlock(block.text, onCopy = { onCopyCode(block.text) })
+
                 Block.Blank -> Spacer(Modifier.height(8.dp))
 
                 is Block.Image -> Box(Modifier.padding(vertical = 4.dp)) {
@@ -528,3 +586,15 @@ private fun findItalicClose(text: String, from: Int): Int {
     }
     return -1
 }
+
+/** Marks highlighted text in [plainInline]. */
+internal val ExportHighlight = Color(0xFFFFF0A8)
+
+/** Inline text with its bold, italic and highlight, outside the app's own screens (sharing). */
+internal fun plainInline(text: String): AnnotatedString {
+    // Links to notes mean nothing outside TAZ: only their label is kept.
+    val readable = NoteLinkPattern.replace(text) { it.groupValues[1] }
+    return inlineText(readable, ExportHighlight, InlineLinks({}, {}, emptyMap(), Color.Black))
+}
+
+private val NoteLinkPattern = Regex("\\[([^\\]]*)]\\(note:[^)]*\\)")

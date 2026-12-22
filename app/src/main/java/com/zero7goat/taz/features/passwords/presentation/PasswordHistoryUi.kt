@@ -42,12 +42,12 @@ fun PasswordHistorySection(
     if (history.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     var revealed by remember { mutableStateOf(setOf<Int>()) }
-    Column(Modifier.padding(top = 14.dp)) {
+    com.zero7goat.taz.core.ui.CardPanel(Modifier.padding(top = 16.dp)) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .clickable(role = Role.Button) { open = !open }
-                .padding(vertical = 8.dp),
+                .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(TazIcons.Restore, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -1,5 +1,6 @@
 package com.zero7goat.taz.features.notes.presentation
 
+import com.zero7goat.taz.core.ui.TazMenu
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -34,7 +35,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -70,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.zero7goat.taz.core.ui.countsAsUse
 import com.zero7goat.taz.core.storage.VaultPaths
 import com.zero7goat.taz.core.ui.TazIcons
 import com.zero7goat.taz.features.notes.data.NoteImageStore
@@ -95,6 +97,17 @@ private val InkColors = listOf(
 private const val RED = 2
 private const val YELLOW = 6
 
+/** The tools behind the "More tools" button, so the row stays short. */
+private val ExtraTools = listOf(
+    Triple(SketchView.Tool.LINE, "Straight line", TazIcons.LineTool),
+    Triple(SketchView.Tool.ARROW, "Arrow", TazIcons.ArrowTool),
+    Triple(SketchView.Tool.TEXT, "Text", TazIcons.TextTool),
+    Triple(SketchView.Tool.MOVE, "Move and resize", TazIcons.MoveTool)
+)
+
+/** Unsaved ink, kept in memory only. */
+class InterruptedSketch(val ink: Bitmap, val paper: Sketches.Paper)
+
 /** What the editor draws on: an earlier ink layer, and the photo when drawing on one. */
 private class SketchPage(val ink: Bitmap?, val photo: Bitmap?, val photoHeight: Int?)
 
@@ -109,7 +122,10 @@ fun SketchEditorDialog(
     existing: Sketches.Ref?,
     onSaved: (name: String?, paper: Sketches.Paper, background: String?) -> Unit,
     onDismiss: () -> Unit,
-    photoName: String? = null
+    photoName: String? = null,
+    /** A drawing that was cut off (TAZ locked, or the screen turned): carries on from there. */
+    interrupted: InterruptedSketch? = null,
+    onInterrupted: (Bitmap, Sketches.Paper) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val store = remember(context) { NoteImageStore(VaultPaths.root(context.applicationContext)) }
@@ -118,7 +134,7 @@ fun SketchEditorDialog(
     // The earlier ink and the photo, decoded once.
     val page by produceState<SketchPage?>(null, existing?.name, background) {
         value = withContext(Dispatchers.IO) {
-            val ink = existing?.name?.let { name -> store.resolve(name)?.takeIf { it.isFile }?.let { decodeFull(it.path) } }
+            val ink = interrupted?.ink ?: existing?.name?.let { name -> store.resolve(name)?.takeIf { it.isFile }?.let { decodeFull(it.path) } }
             val photo = background?.let { name -> store.resolve(name)?.let { decodeScaled(it) } }
             SketchPage(ink, photo, photo?.let { Sketches.heightForPhoto(it.width, it.height) })
         }
@@ -132,8 +148,10 @@ fun SketchEditorDialog(
             else -> "Edit sketch"
         },
         page = page,
-        initialPaper = if (background != null) null else existing?.paper ?: Sketches.Paper.PLAIN,
+        initialPaper = if (background != null) null else interrupted?.paper ?: existing?.paper ?: Sketches.Paper.PLAIN,
         hasEarlierInk = existing != null,
+        startChanged = interrupted != null,
+        onInterrupted = onInterrupted,
         onSave = { ink, paper, changed ->
             if (!changed && existing != null) {
                 // Nothing drawn (maybe the paper changed): keep the same ink file.
@@ -224,7 +242,10 @@ private fun SketchEditorFrame(
     initialPaper: Sketches.Paper?,
     hasEarlierInk: Boolean,
     onSave: suspend (ink: Bitmap?, paper: Sketches.Paper, changed: Boolean) -> Boolean,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    startChanged: Boolean = false,
+    /** Gets unsaved ink when the editor goes away without the user closing it. */
+    onInterrupted: ((Bitmap, Sketches.Paper) -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
     var view by remember { mutableStateOf<SketchView?>(null) }
@@ -234,15 +255,20 @@ private fun SketchEditorFrame(
     var paper by remember { mutableStateOf(initialPaper ?: Sketches.Paper.PLAIN) }
     var canUndo by remember { mutableStateOf(false) }
     var canRedo by remember { mutableStateOf(false) }
-    var changed by remember { mutableStateOf(false) }
+    var changed by remember { mutableStateOf(startChanged) }
+    var finished by remember { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var confirmDiscard by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var paperMenu by remember { mutableStateOf(false) }
+    var toolMenu by remember { mutableStateOf(false) }
+    var selection by remember { mutableStateOf(false) }
+    // The text being typed for the page (null: none). Empty for new text.
+    var typing by remember { mutableStateOf<String?>(null) }
     val paperChanged = initialPaper != null && paper != initialPaper
 
     fun close() {
-        if (changed || paperChanged) confirmDiscard = true else onDismiss()
+        if (changed || paperChanged) confirmDiscard = true else { finished = true; onDismiss() }
     }
 
     fun save() {
@@ -252,7 +278,8 @@ private fun SketchEditorFrame(
         // Unchanged earlier ink is kept as it is; anything new is exported.
         val ink = if (changed || !hasEarlierInk) v.exportInk() else null
         scope.launch {
-            onSave(ink, paper, changed)
+            finished = true
+            if (!onSave(ink, paper, changed)) finished = false
             saving = false
         }
     }
@@ -264,12 +291,21 @@ private fun SketchEditorFrame(
         tool = next
     }
 
+    DisposableEffect(Unit) {
+        onDispose {
+            val ink = if (onInterrupted != null && changed && !finished) {
+                try { view?.exportInk() } catch (e: OutOfMemoryError) { null }
+            } else null
+            if (ink != null) onInterrupted?.invoke(ink, paper)
+        }
+    }
+
     Dialog(
         onDismissRequest = { close() },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
         BackHandler { close() }
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Surface(modifier = Modifier.fillMaxSize().countsAsUse(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 // Top bar.
                 Row(
@@ -299,6 +335,8 @@ private fun SketchEditorFrame(
                                         changed = v.hasChanges || changed
                                     }
                                     v.onZoomChanged = { zoom = it }
+                                    v.onTextTap = { typing = it.orEmpty() }
+                                    v.onSelectionChanged = { selection = it }
                                     v.setPage(page.ink, page.photo, page.photoHeight)
                                     view = v
                                 }
@@ -312,15 +350,32 @@ private fun SketchEditorFrame(
                             modifier = Modifier.fillMaxSize()
                         )
                     }
+                    if (selection) {
+                        androidx.compose.material3.FilledTonalButton(
+                            onClick = { view?.deleteSelected() },
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
+                        ) {
+                            Icon(TazIcons.Trash, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.size(8.dp))
+                            Text("Delete this")
+                        }
+                    }
+                    val hint = when (tool) {
+                        SketchView.Tool.TEXT -> "Tap where the text should go"
+                        SketchView.Tool.MOVE -> if (canUndo) "Tap what you drew, then drag it · Pull the corner to resize" else "You can move what you draw from now on"
+                        SketchView.Tool.LINE, SketchView.Tool.ARROW -> if (changed) null else "Drag from one end to the other"
+                        SketchView.Tool.ERASER -> null
+                        else -> if (changed) null else "Hold at the end of a stroke to straighten it · Two fingers to zoom"
+                    }
                     // A short hint until the first stroke.
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = page != null && !changed,
+                        visible = page != null && hint != null && !selection,
                         enter = fadeIn(),
                         exit = fadeOut(),
                         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
                     ) {
                         Text(
-                            "Hold at the end of a stroke to straighten it · Two fingers to zoom",
+                            hint.orEmpty(),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
@@ -337,25 +392,40 @@ private fun SketchEditorFrame(
                         ToolButton(TazIcons.Highlight, "Marker", tool == SketchView.Tool.MARKER) { pickTool(SketchView.Tool.MARKER) }
                         ToolButton(TazIcons.Highlighter, "Highlighter", tool == SketchView.Tool.HIGHLIGHTER) { pickTool(SketchView.Tool.HIGHLIGHTER) }
                         ToolButton(TazIcons.Eraser, "Eraser", tool == SketchView.Tool.ERASER) { pickTool(SketchView.Tool.ERASER) }
+                        Box {
+                            val extra = ExtraTools.firstOrNull { it.first == tool }
+                            ToolButton(extra?.third ?: TazIcons.More, extra?.second ?: "More tools", extra != null) { toolMenu = true }
+                            TazMenu(expanded = toolMenu, onDismissRequest = { toolMenu = false }) {
+                                ExtraTools.forEach { (option, label, icon) ->
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        leadingIcon = { Icon(icon, null) },
+                                        trailingIcon = { if (option == tool) Icon(TazIcons.Check, null) },
+                                        onClick = { pickTool(option); toolMenu = false }
+                                    )
+                                }
+                                if (initialPaper != null) {
+                                    androidx.compose.material3.HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text("Paper: ${paper.label}") },
+                                        leadingIcon = { Icon(TazIcons.Grid, null) },
+                                        onClick = { toolMenu = false; paperMenu = true }
+                                    )
+                                }
+                            }
+                            TazMenu(expanded = paperMenu, onDismissRequest = { paperMenu = false }) {
+                                Sketches.Paper.entries.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = { Text(option.label) },
+                                        leadingIcon = { if (option == paper) Icon(TazIcons.Check, null) },
+                                        onClick = { paper = option; paperMenu = false }
+                                    )
+                                }
+                            }
+                        }
                         Spacer(Modifier.weight(1f))
                         (0..2).forEach { level ->
                             SizeDot(level = level, picked = size == level) { size = level }
-                        }
-                        if (initialPaper != null) {
-                            Box {
-                                IconButton(onClick = { paperMenu = true }) {
-                                    Icon(TazIcons.Grid, contentDescription = "Paper: ${paper.label}")
-                                }
-                                DropdownMenu(expanded = paperMenu, onDismissRequest = { paperMenu = false }) {
-                                    Sketches.Paper.entries.forEach { option ->
-                                        DropdownMenuItem(
-                                            text = { Text(option.label) },
-                                            leadingIcon = { if (option == paper) Icon(TazIcons.Check, null) },
-                                            onClick = { paper = option; paperMenu = false }
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                     if (tool != SketchView.Tool.ERASER) {
@@ -392,12 +462,25 @@ private fun SketchEditorFrame(
         }
     }
 
+    typing?.let { start ->
+        var text by remember { mutableStateOf(start) }
+        AlertDialog(
+            onDismissRequest = { typing = null },
+            title = { Text(if (start.isEmpty()) "Add text" else "Change text") },
+            text = {
+                androidx.compose.material3.OutlinedTextField(text, { text = it.take(500) }, modifier = Modifier.fillMaxWidth(), maxLines = 6)
+            },
+            confirmButton = { TextButton(onClick = { view?.placeText(text); typing = null }) { Text("Done") } },
+            dismissButton = { TextButton(onClick = { typing = null }) { Text("Cancel") } }
+        )
+    }
+
     if (confirmDiscard) {
         AlertDialog(
             onDismissRequest = { confirmDiscard = false },
             title = { Text("Discard this drawing?") },
             text = { Text("What you drew since opening it will be lost.") },
-            confirmButton = { TextButton(onClick = { confirmDiscard = false; onDismiss() }) { Text("Discard") } },
+            confirmButton = { TextButton(onClick = { confirmDiscard = false; finished = true; onDismiss() }) { Text("Discard") } },
             dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep drawing") } }
         )
     }

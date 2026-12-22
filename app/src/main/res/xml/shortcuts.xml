@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    Long-press the TAZ icon on the home screen to start a new note. The app lock still applies:
-    the new note opens only after TAZ is unlocked. targetPackage must equal the application id
+    Long-press the TAZ icon on the home screen for a new note or search. The app lock still applies:
+    they open only after TAZ is unlocked. targetPackage must equal the application id
     (com.zero7goat.taz), which is fixed for the life of the app.
 -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
@@ -13,6 +13,17 @@
         android:shortcutLongLabel="@string/shortcut_new_note_long">
         <intent
             android:action="com.zero7goat.taz.action.NEW_NOTE"
+            android:targetClass="com.zero7goat.taz.TazActivity"
+            android:targetPackage="com.zero7goat.taz" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="search"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search_short"
+        android:shortcutLongLabel="@string/shortcut_search_long">
+        <intent
+            android:action="com.zero7goat.taz.action.SEARCH"
             android:targetClass="com.zero7goat.taz.TazActivity"
             android:targetPackage="com.zero7goat.taz" />
     </shortcut>

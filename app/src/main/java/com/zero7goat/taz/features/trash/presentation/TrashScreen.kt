@@ -31,8 +31,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.itemsIndexed
+import com.zero7goat.taz.core.ui.CardPlace
+import com.zero7goat.taz.core.ui.CardRow
+import com.zero7goat.taz.core.ui.IconBadge
+import com.zero7goat.taz.core.ui.PageNote
+import com.zero7goat.taz.core.ui.PageSpacing
+import com.zero7goat.taz.core.ui.SubPageBar
 import com.zero7goat.taz.core.ui.EmptyState
-import com.zero7goat.taz.core.ui.ScreenHeader
 import com.zero7goat.taz.core.ui.TazIcons
 import com.zero7goat.taz.features.trash.domain.TrashItem
 import com.zero7goat.taz.features.trash.domain.TrashKind
@@ -53,27 +60,10 @@ fun TrashScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
     BackHandler(onBack = onClose)
 
     Column(modifier = modifier.systemBarsPadding()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onClose) {
-                Icon(imageVector = TazIcons.ChevronLeft, contentDescription = "Back")
-            }
-            Spacer(Modifier.weight(1f))
-            if (!items.isNullOrEmpty()) {
-                TextButton(onClick = { confirmEmpty = true }) { Text("Empty trash") }
-            }
+        SubPageBar("Trash", onClose) {
+            if (!items.isNullOrEmpty()) TextButton(onClick = { confirmEmpty = true }) { Text("Empty trash") }
         }
-        ScreenHeader("Trash")
-        Text(
-            text = "Deleted items stay here for ${TrashRules.RETENTION_DAYS} days, then are removed for good.",
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium
-        )
+        PageNote("Deleted items stay here for ${TrashRules.RETENTION_DAYS} days, then are removed for good.", Modifier.padding(bottom = 8.dp))
 
         val list = items
         when {
@@ -85,10 +75,15 @@ fun TrashScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
                     message = "Notes, logins and files you delete show up here so you can bring them back."
                 )
             }
-            else -> LazyColumn(modifier = Modifier.weight(1f).fillMaxSize()) {
-                items(list, key = { "${it.kind}:${it.id}" }) { item ->
+            else -> LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxSize(),
+                contentPadding = PaddingValues(start = PageSpacing.edge, end = PageSpacing.edge, bottom = 32.dp)
+            ) {
+                itemsIndexed(list, key = { _, it -> "${it.kind}:${it.id}" }) { index, item ->
                     TrashRow(
                         item = item,
+                        place = CardPlace.of(index, list.size),
+                        modifier = Modifier.animateItem(),
                         now = now,
                         onRestore = { viewModel.restore(item) },
                         onDeleteForever = { itemToDelete = item }
@@ -130,37 +125,30 @@ fun TrashScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TrashRow(item: TrashItem, now: Long, onRestore: () -> Unit, onDeleteForever: () -> Unit) {
-    val daysLeft = TrashRules.daysLeft(item.deletedAt, now)
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 64.dp)
-                .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = item.displayLabel(),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = "${item.kind.label()} · ${daysLeftText(daysLeft)}",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
+private fun TrashRow(item: TrashItem, place: CardPlace, now: Long, onRestore: () -> Unit, onDeleteForever: () -> Unit, modifier: Modifier = Modifier) {
+    val name = item.displayLabel()
+    CardRow(
+        title = name,
+        subtitle = "${item.kind.label()} · ${daysLeftText(TrashRules.daysLeft(item.deletedAt, now))}",
+        place = place,
+        modifier = modifier,
+        leading = {
+            IconBadge(
+                when {
+                    item.hidden -> TazIcons.Lock
+                    item.kind == TrashKind.NOTE -> TazIcons.Notes
+                    item.kind == TrashKind.LOGIN -> TazIcons.Key
+                    else -> TazIcons.File
+                }
+            )
+        },
+        trailing = {
             TextButton(onClick = onRestore) { Text("Restore") }
-            TextButton(onClick = onDeleteForever) { Text("Delete") }
+            IconButton(onClick = onDeleteForever) {
+                Icon(TazIcons.Trash, contentDescription = "Delete $name for good", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
-        HorizontalDivider(
-            modifier = Modifier.padding(start = 20.dp),
-            color = MaterialTheme.colorScheme.outlineVariant
-        )
-    }
+    )
 }
 
 private fun TrashItem.displayLabel(): String = if (hidden) "In a locked folder" else label.ifBlank { "Untitled" }

@@ -2,9 +2,18 @@
 
 package com.zero7goat.taz.features.notes.presentation
 
+import com.zero7goat.taz.core.ui.TazMenu
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.zero7goat.taz.features.notes.domain.NoteFind
+import com.zero7goat.taz.features.notes.domain.NoteJoin
 import com.zero7goat.taz.features.notes.domain.NoteLinks
+import com.zero7goat.taz.features.notes.domain.NoteStats
+import com.zero7goat.taz.features.notes.domain.NoteStructure
+import com.zero7goat.taz.features.notes.domain.NoteTables
+import com.zero7goat.taz.core.ui.showUndo
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
@@ -100,6 +109,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 
 /**
@@ -127,7 +138,7 @@ fun NoteEditorScreen(
     // The note colour tints the whole editor and preview, matching its row in the list.
     val background by animateColorAsState(
         targetValue = (if (editor.noteId == noteId) noteTint(editor.colorIndex) else null)
-            ?: MaterialTheme.colorScheme.background,
+            ?: MaterialTheme.colorScheme.surface,
         animationSpec = tween(180),
         label = "note-background"
     )
@@ -168,7 +179,9 @@ private fun EditorContent(
     // Existing notes open for reading; new notes open ready to type.
     var previewing by rememberSaveable { mutableStateOf(!editor.isNewNote) }
     // The sketch being drawn: a new one, or one already in the note (by its line).
-    var sketching by remember { mutableStateOf<SketchTarget?>(null) }
+    // One that was cut off by the lock opens again.
+    var interrupted by remember { mutableStateOf(viewModel.takeInterruptedSketch(editor.noteId)) }
+    var sketching by remember { mutableStateOf(interrupted?.first) }
     // True once the body has been focused; the formatting bar only acts on the body.
     var bodyActive by remember { mutableStateOf(false) }
     var imageError by remember { mutableStateOf<String?>(null) }
@@ -211,10 +224,23 @@ private fun EditorContent(
     }
     val allTags by tagsViewModel.tags.collectAsStateWithLifecycle()
     val noteTags by remember(noteId) { tagsViewModel.itemTags(TagTarget.NOTE, noteId) }.collectAsStateWithLifecycle(emptyList())
+    // Colour, tags, attachments and fields while writing. Open from the start when the note has fields to fill in.
+    var showDetails by rememberSaveable { mutableStateOf(editor.fields.isNotEmpty()) }
     var pickingTags by remember { mutableStateOf(false) }
     var pickingReminder by remember { mutableStateOf(false) }
     var showingHistory by remember { mutableStateOf(false) }
     var savingTemplate by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
+    var choosingSection by remember { mutableStateOf(false) }
+    // Sections folded away while reading, and the heading to scroll to.
+    var folded by remember { mutableStateOf(emptySet<String>()) }
+    var jumpTo by remember { mutableStateOf<Int?>(null) }
+    // The table being edited: its place in the note, or null for a new one.
+    var editingTable by remember { mutableStateOf<TableTarget?>(null) }
+    val find = remember { FindState() }
+    val scroll = rememberScrollState()
+    val snackbar = com.zero7goat.taz.core.ui.LocalSnackbar.current
     val appLockOn by AppContainer.lockManager(context).hasPasscode.collectAsStateWithLifecycle()
     val templates by viewModel.templates.collectAsStateWithLifecycle(emptyList())
     // Hidden field values are shown only while revealed, and never restored from saved state.
@@ -233,7 +259,7 @@ private fun EditorContent(
         onClose()
     }
 
-    BackHandler { finish() }
+    BackHandler { if (find.open) find.close() else finish() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         pushText()
         viewModel.saveDraft()
@@ -253,8 +279,15 @@ private fun EditorContent(
     }
     // Leaving without Back (another note opened next to the list) still keeps the latest text.
     DisposableEffect(Unit) { onDispose { pushText() } }
-    val pending = editor.isDirty || titleState.text.toString() != editor.title ||
-        descriptionState.text.toString() != editor.description || bodyState.text.toString() != editor.body
+    // Derived, so typing a letter does not rebuild the whole editor: only a change of the answer does.
+    val latest by rememberUpdatedState(editor)
+    val pending by remember {
+        derivedStateOf {
+            latest.isDirty || !titleState.text.contentEquals(latest.title) ||
+                !descriptionState.text.contentEquals(latest.description) || !bodyState.text.contentEquals(latest.body)
+        }
+    }
+    val isBlank by remember { derivedStateOf { titleState.text.isBlank() && bodyState.text.isBlank() } }
 
     Column(
         modifier = Modifier
@@ -267,52 +300,46 @@ private fun EditorContent(
             isFavorite = editor.isFavorite,
             savedHint = !previewing && !pending && !editor.isNewNote,
             onBack = { finish() },
-            onTogglePreview = { previewing = !previewing },
+            onTogglePreview = { find.close(); previewing = !previewing },
             onToggleFavorite = viewModel::onFavoriteToggle,
             extras = {
-                NoteMoreMenu(
-                    isPinned = editor.isPinned,
-                    onTogglePin = viewModel::onPinToggle,
-                    isArchived = editor.isArchived,
-                    onToggleArchive = {
-                        pushText()
-                        if (editor.isArchived) {
-                            viewModel.setEditorArchived(false)
-                        } else {
-                            viewModel.setEditorArchived(true)
-                            finish()
-                        }
-                    },
-                    onDelete = {
-                        pushText()
-                        if (editor.isNewNote) {
-                            // Never saved: nothing to confirm, and no tags are left behind.
-                            tagsViewModel.setItemTags(TagTarget.NOTE, noteId, emptySet())
-                            viewModel.deleteCurrent()
-                            onClose()
-                        } else {
-                            confirmDelete = true
-                        }
-                    },
-                    lockAvailable = appLockOn,
-                    isLocked = editor.isLocked,
-                    remindAt = editor.remindAt,
-                    onToggleLock = {
-                        // The text is handed over first, so a new note is saved and can be locked.
-                        pushText()
-                        viewModel.setEditorLocked(!editor.isLocked)
-                    },
-                    onPickReminder = { pickingReminder = true },
-                    onClearReminder = { viewModel.setEditorReminder(null) },
-                    onHistory = { showingHistory = true },
-                    onSaveTemplate = { savingTemplate = true }
-                )
+                IconButton(onClick = { menuOpen = true }) { Icon(TazIcons.More, contentDescription = "More options") }
             }
         )
+        if (find.open) {
+            val matches = remember(bodyState.text.toString(), find.query) { NoteFind.matches(bodyState.text.toString(), find.query) }
+            find.matches = matches
+            if (find.at > matches.lastIndex) find.at = 0
+            val shown = matches.getOrNull(find.at)
+            // Brings the current match into view.
+            LaunchedEffect(shown, find.query) {
+                val range = shown ?: return@LaunchedEffect
+                val layout = find.layout?.invoke() ?: return@LaunchedEffect
+                val line = layout.getLineForOffset(range.first.coerceAtMost(layout.layoutInput.text.length))
+                scroll.animateScrollTo((find.bodyTop + layout.getLineTop(line) - 200f).toInt().coerceAtLeast(0))
+            }
+            FindBar(
+                query = find.query,
+                onQuery = { find.query = it; find.at = 0 },
+                replacement = find.replacement,
+                onReplacement = { find.replacement = it },
+                position = find.at,
+                count = matches.size,
+                onStep = { step -> if (matches.isNotEmpty()) find.at = (find.at + step + matches.size) % matches.size },
+                onReplace = { shown?.let { range -> bodyState.edit { replace(range.first, range.last + 1, find.replacement) } } },
+                onReplaceAll = {
+                    val before = bodyState.text.toString()
+                    val count = matches.size
+                    bodyState.replaceAllText(NoteFind.replaceAll(before, find.query, find.replacement))
+                    scope.showUndo(snackbar, if (count == 1) "Replaced 1 match" else "Replaced $count matches") { bodyState.replaceAllText(before) }
+                },
+                onClose = { find.close() }
+            )
+        }
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(horizontal = 20.dp)
         ) {
             if (previewing) {
@@ -325,16 +352,27 @@ private fun EditorContent(
                     onDrawOnPhoto = { line, photo -> sketching = SketchTarget.Photo(line, photo) },
                     noteLinks = noteLinks,
                     onOpenNote = openLinkedNote,
-                    tickedToBottom = featureSettings.tickedToBottom
+                    tickedToBottom = featureSettings.tickedToBottom,
+                    textPercent = featureSettings.noteTextPercent,
+                    folded = folded,
+                    onToggleFold = { heading -> folded = if (heading.foldKey in folded) folded - heading.foldKey else folded + heading.foldKey },
+                    jumpToLine = jumpTo,
+                    onJumped = { jumpTo = null },
+                    onEditTable = { table -> editingTable = TableTarget(table) },
+                    onCopyCode = { code ->
+                        ClipboardGuard.copySensitive(context, code)
+                        scope.launch { snackbar?.showSnackbar("Code copied") }
+                    }
                 )
                 if (linkedFrom.isNotEmpty()) LinkedFromSection(linkedFrom, onOpen = openLinkedNote, modifier = Modifier.padding(top = 20.dp))
                 if (editor.fields.isNotEmpty()) {
-                    HorizontalDivider(modifier = Modifier.padding(top = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     CustomFieldsView(
                         fields = editor.fields,
                         revealed = revealedFields,
                         onToggleReveal = { id -> revealedFields = if (id in revealedFields) revealedFields - id else revealedFields + id },
-                        onCopy = { field -> ClipboardGuard.copySensitive(context, field.value) }
+                        onCopy = { field -> ClipboardGuard.copySensitive(context, field.value) },
+                        onChange = { field -> viewModel.onFieldsChange(editor.fields.map { if (it.id == field.id) field else it }) },
+                        modifier = Modifier.padding(top = 20.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
                     )
                 }
                 if (!editor.fieldsReadable) UnreadableFieldsNotice()
@@ -347,7 +385,7 @@ private fun EditorContent(
                 )
                 AttachmentsSection(owner = AttachmentOwner.NOTE, itemId = noteId, onOpenFile = onOpenFile, modifier = Modifier.padding(top = 16.dp))
             } else {
-                if (editor.isNewNote && titleState.text.isBlank() && bodyState.text.isBlank()) {
+                if (editor.isNewNote && isBlank) {
                     TemplateChips(templates) { template ->
                         titleState.replaceAllText(template.title)
                         bodyState.replaceAllText(template.body)
@@ -374,28 +412,32 @@ private fun EditorContent(
                     ),
                     modifier = Modifier.onFocusChanged { if (it.hasFocus) bodyActive = false }
                 )
-                ColorRow(selected = editor.colorIndex, onSelect = viewModel::onColorChange)
-                TagsSection(
-                    tags = noteTags,
-                    editable = true,
-                    onEdit = { pickingTags = true },
-                    onRemove = { tagsViewModel.removeTag(TagTarget.NOTE, noteId, it.id) },
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-                AttachmentsSection(owner = AttachmentOwner.NOTE, itemId = noteId, onOpenFile = onOpenFile, modifier = Modifier.padding(bottom = 8.dp))
-                if (editor.fieldsReadable) {
-                    CustomFieldsEditor(
-                        fields = editor.fields,
-                        onChange = viewModel::onFieldsChange,
-                        revealed = revealedFields,
-                        onToggleReveal = { id -> revealedFields = if (id in revealedFields) revealedFields - id else revealedFields + id },
+                // Folded away, so there is nothing between the title and the writing until it is wanted.
+                NoteDetailsHeader(open = showDetails, onToggle = { showDetails = !showDetails })
+                if (showDetails) {
+                    ColorRow(selected = editor.colorIndex, onSelect = viewModel::onColorChange)
+                    TagsSection(
+                        tags = noteTags,
+                        editable = true,
+                        onEdit = { pickingTags = true },
+                        onRemove = { tagsViewModel.removeTag(TagTarget.NOTE, noteId, it.id) },
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
-                } else {
-                    UnreadableFieldsNotice()
+                    AttachmentsSection(owner = AttachmentOwner.NOTE, itemId = noteId, onOpenFile = onOpenFile, modifier = Modifier.padding(bottom = 8.dp))
+                    if (editor.fieldsReadable) {
+                        CustomFieldsEditor(
+                            fields = editor.fields,
+                            onChange = viewModel::onFieldsChange,
+                            revealed = revealedFields,
+                            onToggleReveal = { id -> revealedFields = if (id in revealedFields) revealedFields - id else revealedFields + id },
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
                 }
+                if (!editor.fieldsReadable) UnreadableFieldsNotice()
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Spacer(Modifier.size(16.dp))
+                NoteTextScale(featureSettings.noteTextPercent) {
                 PlainField(
                     state = bodyState,
                     placeholder = "Start writing",
@@ -404,25 +446,22 @@ private fun EditorContent(
                     ),
                     modifier = Modifier
                         .heightIn(min = 320.dp)
-                        .onFocusChanged { if (it.hasFocus) bodyActive = true }
+                        .onGloballyPositioned { find.bodyTop = it.positionInParent().y }
+                        .onFocusChanged { if (it.hasFocus) bodyActive = true },
+                    output = if (find.open) matchHighlighter(find, MaterialTheme.colorScheme.tertiary) else null,
+                    onLayout = { find.layout = it }
                 )
+                }
             }
             Spacer(Modifier.size(32.dp))
         }
-        if (!previewing) {
+        if (!previewing && !find.open) {
             // Typing [[ offers notes to link to.
-            val pendingLink = if (bodyActive) NoteLinks.pendingQuery(bodyState.text.toString(), bodyState.selection.max) else null
-            if (pendingLink != null) {
-                val (start, query) = pendingLink
-                LinkSuggestions(
-                    query = query,
-                    notes = linkable.filter { it.id != noteId && !it.hidden },
-                    onPick = { picked ->
-                        val end = bodyState.selection.max
-                        bodyState.edit { replace(start, end, NoteLinks.markdownFor(picked.id, picked.title)) }
-                    }
-                )
-            }
+            if (bodyActive) PendingLinkSuggestions(bodyState, linkable, noteId)
+            com.zero7goat.taz.core.ui.OneTimeTip(
+                "note_editor", "The + adds tables, sketches and more. Find, share and history are in the ⋮ menu.",
+                Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            )
             FormattingBar(
                 enabled = bodyActive,
                 body = bodyState,
@@ -430,7 +469,8 @@ private fun EditorContent(
                     pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 },
                 onSketch = { sketching = SketchTarget.New },
-                onLinkNote = { bodyState.edit { replace(selection.min, selection.max, "[[") } }
+                onLinkNote = { bodyState.edit { replace(selection.min, selection.max, "[[") } },
+                onTable = { editingTable = TableTarget(null) }
             )
         }
     }
@@ -439,8 +479,11 @@ private fun EditorContent(
         SketchEditorDialog(
             existing = (target as? SketchTarget.Edit)?.ref,
             photoName = (target as? SketchTarget.Photo)?.photo,
+            interrupted = interrupted?.second,
+            onInterrupted = { ink, paper -> viewModel.keepInterruptedSketch(editor.noteId, target, InterruptedSketch(ink, paper)) },
             onSaved = { name, paper, background ->
                 sketching = null
+                interrupted = null
                 // An emptied drawing on a photo leaves the plain photo; an emptied sketch goes away.
                 val line = when {
                     name != null -> Sketches.markdownFor(name, paper, background)
@@ -457,7 +500,121 @@ private fun EditorContent(
                     )
                 }
             },
-            onDismiss = { sketching = null }
+            onDismiss = { sketching = null; interrupted = null }
+        )
+    }
+
+    if (menuOpen) {
+        val text = bodyState.text.toString()
+        val headings = remember(text) { NoteStructure.outline(text) }
+        val split = if (previewing || !bodyActive) null else remember(text, bodyState.selection) { NoteJoin.split(text, bodyState.selection.min) }
+        NoteMenuSheet(
+            NoteMenuState(
+                isPinned = editor.isPinned,
+                isArchived = editor.isArchived,
+                isLocked = editor.isLocked,
+                remindAt = editor.remindAt,
+                stats = remember(text) { NoteStats.of(text).label },
+                textPercent = featureSettings.noteTextPercent,
+                onTogglePin = viewModel::onPinToggle,
+                onPickReminder = { pickingReminder = true },
+                onClearReminder = { viewModel.setEditorReminder(null) },
+                onToggleLock = if (!appLockOn) null else {
+                    {
+                        // The text is handed over first, so a new note is saved and can be locked.
+                        pushText()
+                        viewModel.setEditorLocked(!editor.isLocked)
+                    }
+                },
+                onToggleArchive = {
+                    pushText()
+                    if (editor.isArchived) {
+                        viewModel.setEditorArchived(false)
+                    } else {
+                        viewModel.setEditorArchived(true)
+                        finish()
+                    }
+                },
+                onFind = { previewing = false; find.open = true },
+                onSections = if (headings.size < 2) null else { { choosingSection = true } },
+                onTextPercent = { percent -> scope.launch { com.zero7goat.taz.core.settings.FeaturePrefs(context).setNoteTextPercent(percent) } },
+                onShare = { sharing = true },
+                onSplit = split?.let { (kept, title, rest) ->
+                    {
+                        val before = bodyState.text.toString()
+                        val newId = java.util.UUID.randomUUID().toString()
+                        pushText()
+                        // The new note is stored first, so the text is never in neither of them.
+                        viewModel.addSplit(newId, title, rest) {
+                            bodyState.replaceAllText(kept + "\n\n" + NoteLinks.markdownFor(newId, title))
+                            pushText()
+                            scope.showUndo(snackbar, "Moved to a new note") {
+                                bodyState.replaceAllText(before)
+                                pushText()
+                                viewModel.deleteNotes(listOf(newId))
+                            }
+                        }
+                    }
+                },
+                onHistory = { showingHistory = true },
+                onSaveTemplate = { savingTemplate = true },
+                onDelete = {
+                    pushText()
+                    if (editor.isNewNote) {
+                        // Never saved: nothing to confirm, and no tags are left behind.
+                        tagsViewModel.setItemTags(TagTarget.NOTE, noteId, emptySet())
+                        viewModel.deleteCurrent()
+                        onClose()
+                    } else {
+                        confirmDelete = true
+                    }
+                }
+            ),
+            onDismiss = { menuOpen = false }
+        )
+    }
+    if (choosingSection) {
+        val headings = remember { NoteStructure.outline(bodyState.text.toString()) }
+        SectionsDialog(
+            headings = headings,
+            onPick = { heading ->
+                choosingSection = false
+                pushText()
+                previewing = true
+                folded = emptySet()
+                jumpTo = heading.line
+            },
+            onFoldAll = {
+                choosingSection = false
+                pushText()
+                previewing = true
+                folded = headings.mapTo(HashSet()) { it.foldKey }
+            },
+            onDismiss = { choosingSection = false }
+        )
+    }
+    if (sharing) {
+        ShareNoteDialog(
+            onPick = { format ->
+                sharing = false
+                scope.launch {
+                    shareNote(context, format, titleState.text.toString(), descriptionState.text.toString(), bodyState.text.toString())
+                        ?.let { snackbar?.showSnackbar(it) }
+                }
+            },
+            onDismiss = { sharing = false }
+        )
+    }
+    editingTable?.let { target ->
+        TableEditorScreen(
+            initial = target.table?.rows,
+            onSave = { text ->
+                val table = target.table
+                if (table != null) bodyState.replaceAllText(NoteTables.replace(bodyState.text.toString(), table.first..table.last, text))
+                else if (text != null) bodyState.insertBlockLine(text)
+                editingTable = null
+            },
+            onDismiss = { editingTable = null }
         )
     }
 
@@ -540,8 +697,48 @@ private fun EditorContent(
     }
 }
 
+/** The table being edited; [table] is null for a new one. */
+private class TableTarget(val table: Block.Table?)
+
+/** What the find bar is looking for, and where the matches are. */
+private class FindState {
+    var open by mutableStateOf(false)
+    var query by mutableStateOf("")
+    var replacement by mutableStateOf("")
+    var at by androidx.compose.runtime.mutableIntStateOf(0)
+    var matches: List<IntRange> by mutableStateOf(emptyList())
+    var layout: (() -> androidx.compose.ui.text.TextLayoutResult?)? = null
+    var bodyTop = 0f
+
+    fun close() {
+        open = false
+        query = ""
+        replacement = ""
+        at = 0
+    }
+}
+
+/** Marks every match in the text, the current one more strongly. */
+private fun matchHighlighter(find: FindState, color: Color) = androidx.compose.foundation.text.input.OutputTransformation {
+    find.matches.forEachIndexed { i, range ->
+        if (range.last < length) {
+            addStyle(androidx.compose.ui.text.SpanStyle(background = color.copy(alpha = if (i == find.at) 0.6f else 0.22f)), range.first, range.last + 1)
+        }
+    }
+}
+
+/** The reading size chosen for note text, on top of the app's own text size. */
+@Composable
+private fun NoteTextScale(percent: Int, content: @Composable () -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * percent / 100f),
+        content = content
+    )
+}
+
 /** What the sketch editor is open for. */
-private sealed interface SketchTarget {
+internal sealed interface SketchTarget {
     data object New : SketchTarget
     data class Edit(val lineIndex: Int, val ref: Sketches.Ref) : SketchTarget
     /** Drawing on the photo [photo] on line [lineIndex] (kept underneath, unchanged). */
@@ -558,7 +755,14 @@ private fun NotePreview(
     onDrawOnPhoto: (Int, String) -> Unit = { _, _ -> },
     noteLinks: Map<String, NoteLinkTarget> = emptyMap(),
     onOpenNote: (String) -> Unit = {},
-    tickedToBottom: Boolean = true
+    tickedToBottom: Boolean = true,
+    textPercent: Int = 100,
+    folded: Set<String> = emptySet(),
+    onToggleFold: (com.zero7goat.taz.features.notes.domain.NoteHeading) -> Unit = {},
+    jumpToLine: Int? = null,
+    onJumped: () -> Unit = {},
+    onEditTable: (Block.Table) -> Unit = {},
+    onCopyCode: (String) -> Unit = {}
 ) {
     Text(
         text = title.ifBlank { "Untitled" },
@@ -576,15 +780,23 @@ private fun NotePreview(
     Spacer(Modifier.size(16.dp))
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     Spacer(Modifier.size(16.dp))
-    MarkdownText(
+    NoteTextScale(textPercent) {
+        MarkdownText(
         source = body,
         onSourceChange = onBodyChange,
         onEditSketch = onEditSketch,
         onDrawOnPhoto = onDrawOnPhoto,
         noteLinks = noteLinks,
         onOpenNote = onOpenNote,
-        tickedToBottom = tickedToBottom
-    )
+        tickedToBottom = tickedToBottom,
+            folded = folded,
+            onToggleFold = onToggleFold,
+            jumpToLine = jumpToLine,
+            onJumped = onJumped,
+            onEditTable = onEditTable,
+            onCopyCode = onCopyCode
+        )
+    }
 }
 
 @Composable
@@ -603,7 +815,7 @@ private fun EditorTopBar(
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        BarButton(TazIcons.ChevronLeft, "Back", onBack)
+        BarButton(TazIcons.ArrowBack, "Back", onBack)
         // Notes save as you type; this quietly confirms it once everything typed is stored.
         Text(
             text = if (savedHint) "Saved" else "",
@@ -638,8 +850,10 @@ private fun FormattingBar(
     body: TextFieldState,
     onInsertImage: () -> Unit,
     onSketch: () -> Unit = {},
-    onLinkNote: () -> Unit = {}
+    onLinkNote: () -> Unit = {},
+    onTable: () -> Unit = {}
 ) {
+    var insertMenu by remember { mutableStateOf(false) }
     val history = body.undoState
     Column {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -653,7 +867,16 @@ private fun FormattingBar(
             FormatIconButton(TazIcons.Undo, "Undo", enabled && history.canUndo) { history.undo() }
             FormatIconButton(TazIcons.Redo, "Redo", enabled && history.canRedo) { history.redo() }
             FormatIconButton(TazIcons.Pen, "Sketch", true, onSketch)
-            FormatIconButton(TazIcons.Image, "Insert image", enabled, onInsertImage)
+            Box {
+                FormatIconButton(TazIcons.Plus, "Insert", enabled) { insertMenu = true }
+                TazMenu(expanded = insertMenu, onDismissRequest = { insertMenu = false }) {
+                    InsertItem(TazIcons.Image, "Picture") { insertMenu = false; onInsertImage() }
+                    InsertItem(TazIcons.Table, "Table") { insertMenu = false; onTable() }
+                    InsertItem(TazIcons.Notes, "Link to a note") { insertMenu = false; onLinkNote() }
+                    InsertItem(TazIcons.TextLines, "Code") { insertMenu = false; body.insertCodeBlock() }
+                }
+            }
+            FormatIconButton(TazIcons.Heading, "Heading", enabled) { body.cycleHeading() }
             IconButton(onClick = { body.wrapSelection("**", "**", "bold") }, enabled = enabled) {
                 Text("B", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
             }
@@ -670,9 +893,17 @@ private fun FormattingBar(
                 body.toggleLinePrefix("- [ ] ", recognised = listOf("- [ ] ", "- [x] ", "- [X] "))
             }
             FormatIconButton(TazIcons.Link, "Link", enabled) { body.insertLink() }
-            FormatIconButton(TazIcons.Notes, "Link to a note", enabled, onLinkNote)
         }
     }
+}
+
+@Composable
+private fun InsertItem(icon: ImageVector, label: String, onClick: () -> Unit) {
+    androidx.compose.material3.DropdownMenuItem(
+        text = { Text(label) },
+        leadingIcon = { Icon(icon, contentDescription = null) },
+        onClick = onClick
+    )
 }
 
 @Composable
@@ -790,7 +1021,9 @@ private fun PlainField(
     placeholder: String,
     textStyle: TextStyle,
     modifier: Modifier = Modifier,
-    lineLimits: TextFieldLineLimits = TextFieldLineLimits.Default
+    lineLimits: TextFieldLineLimits = TextFieldLineLimits.Default,
+    output: androidx.compose.foundation.text.input.OutputTransformation? = null,
+    onLayout: ((() -> androidx.compose.ui.text.TextLayoutResult?) -> Unit)? = null
 ) {
     Box(modifier = modifier.fillMaxWidth()) {
         if (state.text.isEmpty()) {
@@ -806,7 +1039,9 @@ private fun PlainField(
             textStyle = textStyle,
             cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            lineLimits = lineLimits
+            lineLimits = lineLimits,
+            outputTransformation = output,
+            onTextLayout = onLayout?.let { report -> { getResult -> report(getResult) } }
         )
     }
 }
@@ -826,7 +1061,7 @@ private fun LinkSuggestions(query: String, notes: List<LinkableNote>, onPick: (L
     Column(
         Modifier
             .fillMaxWidth()
-            .background(scheme.surfaceContainerHigh)
+            .background(scheme.surfaceVariant)
             .padding(vertical = 4.dp)
     ) {
         Text(
@@ -877,5 +1112,48 @@ private fun LinkedFromSection(notes: List<LinkableNote>, onOpen: (String) -> Uni
                 Icon(TazIcons.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
         }
+    }
+}
+
+/** Reads the text by itself, so typing redraws only this and never the whole editor. */
+@Composable
+private fun PendingLinkSuggestions(
+    body: androidx.compose.foundation.text.input.TextFieldState,
+    notes: List<LinkableNote>,
+    noteId: String
+) {
+    val pending by remember(body) { derivedStateOf { NoteLinks.pendingQuery(body.text.toString(), body.selection.max) } }
+    val (start, query) = pending ?: return
+    LinkSuggestions(
+        query = query,
+        notes = remember(notes, noteId) { notes.filter { it.id != noteId && !it.hidden } },
+        onPick = { picked ->
+            val end = body.selection.max
+            body.edit { replace(start, end, NoteLinks.markdownFor(picked.id, picked.title)) }
+        }
+    )
+}
+
+@Composable
+private fun NoteDetailsHeader(open: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = if (open) "Hide" else "Show", onClick = onToggle)
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "Colour, tags, files and fields",
+            modifier = Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelLarge
+        )
+        Icon(
+            if (open) TazIcons.ChevronUp else TazIcons.ChevronDown,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
