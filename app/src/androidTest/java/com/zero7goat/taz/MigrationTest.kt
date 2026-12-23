@@ -87,6 +87,28 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun version12KeepsNotesAndAddsTheKeyTable() {
+        helper.createDatabase(DB, 11).apply {
+            execSQL(
+                "INSERT INTO notes (id,title,description,body,createdAt,updatedAt,isFavorite,isPinned,colorIndex,isLocked) " +
+                    "VALUES ('n','Title','','kept',1,2,0,0,0,0)"
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(DB, 12, true, *TazMigrations.ALL)
+        db.query("SELECT title, body, updatedAt FROM notes WHERE id = 'n'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("Title", it.getString(0))
+            assertEquals("kept", it.getString(1))
+            assertEquals(2, it.getInt(2))
+        }
+        db.query("SELECT COUNT(*) FROM vault_keys").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(0, it.getInt(0))
+        }
+    }
+
     private companion object {
         const val DB = "migration-test"
     }

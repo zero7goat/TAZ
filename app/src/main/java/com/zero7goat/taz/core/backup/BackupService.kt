@@ -5,6 +5,7 @@ import com.zero7goat.taz.core.ui.ItemLooks
 import com.zero7goat.taz.features.autofill.AppLinkEntity
 import com.zero7goat.taz.features.notes.data.NoteTemplateEntity
 import com.zero7goat.taz.core.storage.VaultFileCipher
+import com.zero7goat.taz.core.storage.VaultFileMigrator
 import com.zero7goat.taz.core.storage.VaultPaths
 import android.content.Context
 import android.net.Uri
@@ -34,10 +35,13 @@ import com.zero7goat.taz.core.storage.VaultFileStore
 import com.zero7goat.taz.features.files.data.FileEntity
 import com.zero7goat.taz.features.notes.data.NoteEntity
 import com.zero7goat.taz.features.notes.data.NoteImageStore
+import com.zero7goat.taz.features.notes.data.UnreadableNote
 import com.zero7goat.taz.features.passwords.data.CredentialRepository
 import com.zero7goat.taz.features.passwords.domain.CredentialDetail
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -77,7 +81,7 @@ class BackupService(
 ) {
     private val filesDir = VaultPaths.root(context)
     private val vault = VaultFileStore(filesDir)
-    private val noteImages = NoteImageStore(filesDir)
+    private val noteImages = NoteImageStore(filesDir, VaultFileCipher(cipher))
     private val fileCipher = VaultFileCipher(cipher)
     private val committer = RestoreCommitter(filesDir)
     private val credentials = CredentialRepository(database.credentialDao(), cipher)
@@ -105,13 +109,41 @@ class BackupService(
         passphrase: CharArray,
         allowUnreadableLogins: Boolean,
         onPhase: (BackupPhase) -> Unit
+    ): BackupSummary = write(passphrase, allowUnreadableLogins, onPhase, onFailure = { deletePartialDocument(uri) }) {
+        context.contentResolver.openOutputStream(uri, "w")
+    }
+
+    /** The same encrypted backup, written to [output] (another phone) instead of a document. */
+    suspend fun sendBackup(output: OutputStream, passphrase: CharArray, onPhase: (BackupPhase) -> Unit): BackupSummary =
+        write(passphrase, allowUnreadableLogins = true, onPhase, onFailure = {}) { output }
+
+    /** Roughly how many bytes a backup holds, for a progress bar. */
+    suspend fun approximateSize(): Long = withContext(Dispatchers.IO) {
+        database.fileDao().getAllActive().sumOf { it.sizeBytes.coerceAtLeast(0) } + noteImages.totalBytes()
+    }
+
+    /** True when there is nothing a restore would replace. */
+    suspend fun isEmpty(): Boolean = withContext(Dispatchers.IO) {
+        database.noteDao().getAll().isEmpty() && database.credentialDao().getAll().isEmpty() &&
+            database.fileDao().getAll().isEmpty() && database.folderDao().getAll().isEmpty()
+    }
+
+    private suspend fun write(
+        passphrase: CharArray,
+        allowUnreadableLogins: Boolean,
+        onPhase: (BackupPhase) -> Unit,
+        onFailure: () -> Unit,
+        open: () -> OutputStream?
     ): BackupSummary =
         withContext(Dispatchers.IO) {
             onPhase(BackupPhase.PREPARING)
+            var unreadableNotes = 0
             val snapshot = database.withTransaction {
+                val allNotes = database.noteDao().getAllActive()
+                unreadableNotes = allNotes.count { UnreadableNote.isOne(it) }
                 Snapshot(
                     folders = database.folderDao().getAll(),
-                    notes = database.noteDao().getAllActive(),
+                    notes = allNotes.filterNot { UnreadableNote.isOne(it) },
                     files = database.fileDao().getAllActive(),
                     tags = database.tagDao().getAll(),
                     tagLinks = database.tagDao().getAllLinks(),
@@ -126,15 +158,14 @@ class BackupService(
                 val (logins, unreadableLogins) = credentials.decryptAllForBackup()
                 val (noteFields, unreadableFields) = notes.loadAllFields()
                 // Note fields that cannot be decrypted count like unreadable logins: never silently dropped.
-                val unreadable = unreadableLogins + unreadableFields
+                val unreadable = unreadableLogins + unreadableFields + unreadableNotes
                 if (unreadable > 0 && !allowUnreadableLogins) throw BackupException(BackupError.UNREADABLE_LOGINS)
                 val contents = toContents(snapshot, logins, noteFields, currentSettings())
                 val header = BackupHeader.create(kdfIterations)
                 val key = BackupKeys.derive(passphrase, header)
                 onPhase(BackupPhase.ENCRYPTING)
 
-                val output = context.contentResolver.openOutputStream(uri, "w")
-                    ?: throw BackupException(BackupError.CANNOT_WRITE)
+                val output = open() ?: throw BackupException(BackupError.CANNOT_WRITE)
                 val encrypted = EncryptingOutputStream(BufferedOutputStream(output, 64 * 1024), key, header)
                 try {
                     val summary = BackupArchiveWriter(checkCancelled = { scope.ensureActive() }).write(
@@ -147,10 +178,10 @@ class BackupService(
                         // Stored files are encrypted with this phone's key; backups carry their contents
                         // (protected by the backup passphrase instead), so they restore anywhere.
                         openBlob = { path, file ->
-                            if (path.startsWith(BackupPaths.FILE_BLOB_PREFIX)) fileCipher.open(file, path.removePrefix(BackupPaths.FILE_BLOB_PREFIX)) else file.inputStream()
+                            fileCipher.open(file, blobId(path))
                         },
                         blobSize = { path, file ->
-                            if (path.startsWith(BackupPaths.FILE_BLOB_PREFIX)) fileCipher.plainLength(file) else file.length()
+                            fileCipher.plainLength(file)
                         }
                     )
                     encrypted.close() // writes the authenticated last chunk only after a complete archive
@@ -164,11 +195,14 @@ class BackupService(
                     throw e
                 }
             } catch (e: Throwable) {
-                deletePartialDocument(uri)
+                onFailure()
                 if (e is CancellationException || e is BackupException) throw e
                 throw BackupException(BackupError.CANNOT_WRITE)
             }
         }
+
+    /** The id a stored copy was encrypted under: the file's id, or the picture's name. */
+    private fun blobId(path: String) = path.removePrefix(BackupPaths.FILE_BLOB_PREFIX).removePrefix(BackupPaths.NOTE_IMAGE_PREFIX)
 
     private class Snapshot(
         val folders: List<FolderEntity>,
@@ -275,12 +309,32 @@ class BackupService(
      * changed unless every check passes. Throws [BackupException].
      */
     suspend fun restore(uri: Uri, passphrase: CharArray, onPhase: (BackupPhase) -> Unit): RestoreSummary =
+        restoreFrom(passphrase, onPhase) { openDocument(uri) }
+
+    /** Like [restore], from any stream (another phone). */
+    suspend fun restoreFrom(passphrase: CharArray, onPhase: (BackupPhase) -> Unit, open: () -> InputStream): RestoreSummary =
         withContext(Dispatchers.IO) {
             // Held from staging to commit, so a recovery started meanwhile cannot touch the staging.
-            RestoreCommitter.exclusive { restoreLocked(uri, passphrase, onPhase) }
+            val summary = RestoreCommitter.exclusive { restoreLocked(passphrase, onPhase, open) }
+            // Restored copies arrive plain: encrypt them with this phone's key now, not at the next start.
+            try {
+                VaultFileMigrator.run(context)
+                noteImages.encryptPlain()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Tried again at the next start.
+            }
+            summary
         }
 
-    private suspend fun restoreLocked(uri: Uri, passphrase: CharArray, onPhase: (BackupPhase) -> Unit): RestoreSummary {
+    private fun openDocument(uri: Uri): InputStream = try {
+        context.contentResolver.openInputStream(uri)
+    } catch (e: Exception) {
+        null
+    } ?: throw BackupException(BackupError.CANNOT_READ)
+
+    private suspend fun restoreLocked(passphrase: CharArray, onPhase: (BackupPhase) -> Unit, open: () -> InputStream): RestoreSummary {
         try {
             recoverLocked()
         } catch (e: Exception) {
@@ -291,7 +345,7 @@ class BackupService(
         val staging = committer.newStagingDir()
         var committed = false
         try {
-            val staged = readInto(staging, uri, passphrase)
+            val staged = readInto(staging, passphrase, open)
 
             onPhase(BackupPhase.APPLYING)
             val contents = staged.contents
@@ -366,14 +420,10 @@ class BackupService(
         }
     }
 
-    /** Decrypts and checks the whole backup at [uri], unpacking it into [staging]. Throws [BackupException]. */
-    private suspend fun readInto(staging: java.io.File, uri: Uri, passphrase: CharArray): StagedBackup {
+    /** Decrypts and checks the whole backup, unpacking it into [staging]. Throws [BackupException]. */
+    private suspend fun readInto(staging: java.io.File, passphrase: CharArray, open: () -> InputStream): StagedBackup {
         val scope = currentCoroutineContext()
-        val input = try {
-            context.contentResolver.openInputStream(uri)
-        } catch (e: Exception) {
-            null
-        } ?: throw BackupException(BackupError.CANNOT_READ)
+        val input = open()
         return BufferedInputStream(input, 64 * 1024).use { buffered ->
             val header = BackupHeader.read(buffered)
             val key = BackupKeys.derive(passphrase, header)
@@ -402,7 +452,7 @@ class BackupService(
             }
             val staging = committer.newStagingDir()
             try {
-                val staged = readInto(staging, uri, passphrase)
+                val staged = readInto(staging, passphrase) { openDocument(uri) }
                 RestoreSummary(
                     notes = staged.contents.notes.size,
                     logins = staged.contents.credentials.size,

@@ -4,14 +4,6 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.Matrix
-import android.graphics.Paint
-import android.graphics.pdf.PdfDocument
 import android.media.MediaRecorder
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,7 +11,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
-import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FileOutputOptions
@@ -39,7 +30,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -63,7 +53,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,7 +72,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.zero7goat.taz.core.ui.countsAsUse
 import com.zero7goat.taz.core.ui.TazIcons
 import java.io.File
-import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -174,7 +162,7 @@ private fun permissionsFor(kind: AddKind): List<String> = when (kind) {
 // ---------- camera ----------
 
 @Composable
-private fun FullScreen(onDismiss: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+internal fun FullScreen(onDismiss: () -> Unit, content: @Composable BoxScope.() -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().countsAsUse().background(Color.Black)) { content() }
     }
@@ -182,7 +170,7 @@ private fun FullScreen(onDismiss: () -> Unit, content: @Composable BoxScope.() -
 
 /** Binds the back camera to [previewView] with [useCases] while shown. */
 @Composable
-private fun BindCamera(previewView: PreviewView, vararg useCases: androidx.camera.core.UseCase) {
+internal fun BindCamera(previewView: PreviewView, vararg useCases: androidx.camera.core.UseCase) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
@@ -204,7 +192,7 @@ private fun BindCamera(previewView: PreviewView, vararg useCases: androidx.camer
 }
 
 @Composable
-private fun ShutterButton(enabled: Boolean, recording: Boolean = false, onClick: () -> Unit) {
+internal fun ShutterButton(enabled: Boolean, recording: Boolean = false, onClick: () -> Unit) {
     Box(
         Modifier
             .size(76.dp)
@@ -290,119 +278,8 @@ fun VideoCaptureDialog(onCaptured: (File) -> Unit, onDismiss: () -> Unit) {
     }
 }
 
-/**
- * Scans pages with the camera into one PDF. Each page is cropped to the frame on screen and
- * turned into a clean, high-contrast greyscale image, like a photocopy.
- */
 @Composable
-fun DocumentScanDialog(onCaptured: (File) -> Unit, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val previewView = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FIT_CENTER } }
-    val capture = remember { ImageCapture.Builder().build() }
-    val pages = remember { mutableStateListOf<Bitmap>() }
-    var busy by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) { onDispose { pages.forEach { it.recycle() } } }
-    FullScreen(onDismiss) {
-        AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-        BindCamera(previewView, capture)
-        // The page guide: what is inside it becomes the page.
-        Box(
-            Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth(0.82f)
-                .aspectRatio(1f / 1.414f)
-                .border(2.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(8.dp))
-        )
-        CloseButton(onDismiss)
-        Column(Modifier.align(Alignment.BottomCenter).systemBarsPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                if (pages.isEmpty()) "Fit the page inside the frame" else "${pages.size} ${if (pages.size == 1) "page" else "pages"} scanned",
-                color = Color.White,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.size(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                Spacer(Modifier.size(88.dp))
-                ShutterButton(enabled = !busy) {
-                    busy = true
-                    capture.takePicture(ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageCapturedCallback() {
-                        override fun onCaptureSuccess(image: ImageProxy) {
-                            scope.launch {
-                                val page = withContext(Dispatchers.Default) { runCatching { toScannedPage(image) }.getOrNull() }
-                                image.close()
-                                if (page != null) pages += page
-                                busy = false
-                            }
-                        }
-                        override fun onError(exception: ImageCaptureException) { busy = false }
-                    })
-                }
-                Button(enabled = pages.isNotEmpty() && !busy, onClick = {
-                    busy = true
-                    scope.launch {
-                        val pdf = withContext(Dispatchers.IO) { writePdf(context, pages) }
-                        onCaptured(pdf)
-                    }
-                }, modifier = Modifier.size(width = 88.dp, height = 44.dp)) { Text("Done") }
-            }
-        }
-    }
-}
-
-private fun toScannedPage(image: ImageProxy): Bitmap {
-    val buffer = image.planes[0].buffer
-    val bytes = ByteArray(buffer.remaining()).also { buffer.get(it) }
-    val options = BitmapFactory.Options().apply { inSampleSize = 2 }
-    val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: error("Unreadable")
-    val rotation = image.imageInfo.rotationDegrees
-    val upright = if (rotation == 0) raw else Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postRotate(rotation.toFloat()) }, true)
-    if (upright !== raw) raw.recycle()
-    // Same proportions as the on-screen guide: 82% of the width, A4 shape, centred.
-    val w = (upright.width * 0.82f).toInt()
-    val h = minOf((w * 1.414f).toInt(), upright.height)
-    val cropped = Bitmap.createBitmap(upright, (upright.width - w) / 2, (upright.height - h) / 2, w, h)
-    if (cropped !== upright) upright.recycle()
-    // Greyscale with extra contrast: reads like a photocopy and keeps the PDF small.
-    val out = Bitmap.createBitmap(cropped.width, cropped.height, Bitmap.Config.ARGB_8888)
-    val contrast = 1.6f
-    val shift = (-0.5f * contrast + 0.5f) * 255f + 20f
-    val matrix = ColorMatrix().apply { setSaturation(0f) }.also {
-        it.postConcat(ColorMatrix(floatArrayOf(
-            contrast, 0f, 0f, 0f, shift,
-            0f, contrast, 0f, 0f, shift,
-            0f, 0f, contrast, 0f, shift,
-            0f, 0f, 0f, 1f, 0f
-        )))
-    }
-    Canvas(out).drawBitmap(cropped, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) })
-    cropped.recycle()
-    return out
-}
-
-private fun writePdf(context: Context, pages: List<Bitmap>): File {
-    val file = captureFile(context, "Scan", "pdf")
-    val document = PdfDocument()
-    try {
-        pages.forEachIndexed { index, bitmap ->
-            // A4 at 72 points per inch.
-            val info = PdfDocument.PageInfo.Builder(595, 842, index + 1).create()
-            val page = document.startPage(info)
-            val scale = minOf(595f / bitmap.width, 842f / bitmap.height)
-            val dx = (595f - bitmap.width * scale) / 2f
-            val dy = (842f - bitmap.height * scale) / 2f
-            page.canvas.drawBitmap(bitmap, Matrix().apply { postScale(scale, scale); postTranslate(dx, dy) }, Paint(Paint.FILTER_BITMAP_FLAG))
-            document.finishPage(page)
-        }
-        FileOutputStream(file).use { document.writeTo(it) }
-    } finally {
-        document.close()
-    }
-    return file
-}
-
-@Composable
-private fun CloseButton(onClick: () -> Unit) {
+internal fun CloseButton(onClick: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         IconButton(onClick = onClick, modifier = Modifier.align(Alignment.TopEnd).systemBarsPadding().padding(8.dp)) {
             Icon(TazIcons.Close, contentDescription = "Close", tint = Color.White)

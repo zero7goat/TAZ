@@ -3,6 +3,7 @@ package com.zero7goat.taz.core.storage
 import android.content.Context
 import com.zero7goat.taz.core.database.TazDatabase
 import com.zero7goat.taz.core.security.KeystoreFieldCipher
+import com.zero7goat.taz.features.notes.data.NoteImageStore
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -21,6 +22,9 @@ object FileAccess {
     internal const val VIEW_DIR = "view"
 
     fun cipher() = VaultFileCipher(KeystoreFieldCipher())
+
+    /** The pictures and sketches inside notes, encrypted like stored files. */
+    fun noteImages(context: Context) = NoteImageStore(VaultPaths.root(context.applicationContext), cipher())
 
     /** A readable copy of [raw] (the stored file of [fileId]): itself if plain, else a decrypted copy. */
     fun readable(context: Context, raw: File, fileId: String, cipher: VaultFileCipher): File {

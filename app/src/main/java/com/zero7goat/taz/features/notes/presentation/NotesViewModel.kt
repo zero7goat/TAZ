@@ -1,6 +1,8 @@
 package com.zero7goat.taz.features.notes.presentation
 
 import androidx.room.withTransaction
+import com.zero7goat.taz.core.ui.UndoOffers
+import com.zero7goat.taz.core.ui.quoted
 import com.zero7goat.taz.core.storage.VaultPaths
 import android.content.Context
 import android.net.Uri
@@ -237,7 +239,7 @@ class NotesViewModel(
 
     /** Moves a folder with everything in it; never into itself or its own subfolders. */
     fun moveFolder(folder: FolderEntity, parentId: String?) {
-        viewModelScope.launch { folderRepository.moveFolder(folder, parentId) }
+        viewModelScope.launch { folderRepository.moveFolderWithUndo(folder, parentId, viewModelScope) }
     }
 
     /** Puts trashed notes back (Undo). */
@@ -252,14 +254,12 @@ class NotesViewModel(
     }
 
     fun renameFolder(folder: FolderEntity, name: String) {
-        val trimmed = name.trim()
-        if (trimmed.isEmpty() || trimmed == folder.name) return
-        viewModelScope.launch { folderRepository.updateFolder(folder.copy(name = trimmed)) }
+        viewModelScope.launch { folderRepository.renameFolderWithUndo(folder, name, viewModelScope) }
     }
 
     /** Deletes the folder and its subfolders. Notes inside are kept and move to the top level. */
     fun deleteFolder(folder: FolderEntity) {
-        viewModelScope.launch { folderRepository.deleteFolder(folder) }
+        viewModelScope.launch { folderRepository.deleteFolderWithUndo(folder, viewModelScope) }
     }
 
     fun moveNote(note: NoteEntity, folderId: String?) {
@@ -298,7 +298,15 @@ class NotesViewModel(
     }
 
     fun rename(id: String, title: String) {
-        viewModelScope.launch { repository.rename(id, title) }
+        viewModelScope.launch {
+            val before = repository.getNote(id)?.title ?: return@launch
+            try {
+                repository.rename(id, title)
+            } catch (e: FieldCipherException) {
+                return@launch // it can't be read on this phone, so it isn't changed
+            }
+            if (before != title.trim()) UndoOffers.offer("Renamed to ${quoted(title)}") { viewModelScope.launch { repository.rename(id, before) } }
+        }
     }
 
     fun setPinned(ids: Collection<String>, isPinned: Boolean) {
@@ -607,7 +615,11 @@ class NotesViewModel(
             editorLock.withLock {
                 // Saved first, so the trash (and a restore from it) holds the latest text.
                 persistLocked()
-                _editor.value.noteId?.let { repository.deleteNote(it) }
+                _editor.value.noteId?.let { id ->
+                    val title = repository.getNote(id)?.title
+                    repository.deleteNote(id)
+                    if (title != null) UndoOffers.offer("${quoted(title)} moved to trash", onList = true) { restoreNotes(listOf(id)) }
+                }
                 _editor.value = EditorUiState()
             }
         }
@@ -681,7 +693,7 @@ class NotesViewModel(
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     val database = TazDatabase.getInstance(appContext)
-                    val images = NoteImageStore(VaultPaths.root(appContext))
+                    val images = com.zero7goat.taz.core.storage.FileAccess.noteImages(appContext)
                     return NotesViewModel(
                         NoteRepository(database.noteDao(), images, cipher = KeystoreFieldCipher(), history = database.noteHistoryDao()),
                         FolderRepository(database.folderDao()),

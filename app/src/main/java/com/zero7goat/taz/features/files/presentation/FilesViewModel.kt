@@ -1,5 +1,7 @@
 package com.zero7goat.taz.features.files.presentation
 
+import com.zero7goat.taz.core.ui.UndoOffers
+import com.zero7goat.taz.core.ui.quoted
 import com.zero7goat.taz.core.database.FolderAccess
 import com.zero7goat.taz.core.security.folderAccess
 
@@ -177,7 +179,7 @@ class FilesViewModel(
     suspend fun thumbnail(file: FileEntity, sizePx: Int) = FileThumbnails.load(repository, file, sizePx)
 
     fun moveFolder(folder: FolderEntity, parentId: String?) {
-        viewModelScope.launch { folderRepository.moveFolder(folder, parentId) }
+        viewModelScope.launch { folderRepository.moveFolderWithUndo(folder, parentId, viewModelScope) }
     }
 
     /** Puts trashed files back (Undo). */
@@ -194,14 +196,12 @@ class FilesViewModel(
     }
 
     fun renameFolder(folder: FolderEntity, name: String) {
-        val trimmed = name.trim()
-        if (trimmed.isEmpty() || trimmed == folder.name) return
-        viewModelScope.launch { folderRepository.updateFolder(folder.copy(name = trimmed)) }
+        viewModelScope.launch { folderRepository.renameFolderWithUndo(folder, name, viewModelScope) }
     }
 
     /** Deletes the folder and its subfolders. Files inside are kept and move to the top level. */
     fun deleteFolder(folder: FolderEntity) {
-        viewModelScope.launch { folderRepository.deleteFolder(folder) }
+        viewModelScope.launch { folderRepository.deleteFolderWithUndo(folder, viewModelScope) }
     }
 
     private suspend fun effectiveFolderId(): String? {
@@ -405,14 +405,26 @@ class FilesViewModel(
     }
 
     /** Changes only the name. */
-    fun rename(file: FileEntity, name: String) = updateDetails(file, name, file.keywords, file.description)
+    fun rename(file: FileEntity, name: String) {
+        viewModelScope.launch {
+            val before = repository.getFile(file.id) ?: return@launch
+            repository.updateDetails(before, name, before.keywords, before.description)
+            val after = repository.getFile(file.id)?.displayName ?: return@launch
+            if (after != before.displayName) UndoOffers.offer("Renamed to ${quoted(after)}") {
+                viewModelScope.launch { repository.getFile(file.id)?.let { repository.updateDetails(it, before.displayName, it.keywords, it.description) } }
+            }
+        }
+    }
 
     fun moveFile(file: FileEntity, folderId: String?) {
         viewModelScope.launch { repository.moveFile(file, folderId) }
     }
 
     fun deleteFile(file: FileEntity) {
-        viewModelScope.launch { repository.delete(file) }
+        viewModelScope.launch {
+            repository.delete(file)
+            UndoOffers.offer("${quoted(file.displayName)} moved to trash", onList = true) { restoreFiles(listOf(file.id)) }
+        }
     }
 
     // ---------- several files at once ----------

@@ -8,6 +8,10 @@ import androidx.room.Upsert
 import com.zero7goat.taz.core.database.TrashRow
 import kotlinx.coroutines.flow.Flow
 
+/** One stored text and the row it belongs to. */
+data class TextRow(val id: String, val text: String)
+
+/** The stored rows. TAZ uses them through [SealedNoteDao], which encrypts and decrypts the text. */
 @Dao
 interface NoteDao {
 
@@ -52,8 +56,22 @@ interface NoteDao {
     suspend fun setFolder(id: String, folderId: String?)
 
     /** Every note body, for finding which note images are still referenced. */
-    @Query("SELECT body FROM notes")
-    suspend fun getAllBodies(): List<String>
+    @Query("SELECT id, body AS text FROM notes")
+    suspend fun bodyRows(): List<TextRow>
+
+    suspend fun getAllBodies(): List<String> = bodyRows().map { it.text }
+
+    // Used only while encrypting notes from before 2.9 (NoteSealer).
+
+    @Query(
+        "SELECT id FROM notes WHERE (title != '' AND substr(title, 1, length(:mark)) != :mark) " +
+            "OR (description != '' AND substr(description, 1, length(:mark)) != :mark) " +
+            "OR (body != '' AND substr(body, 1, length(:mark)) != :mark)"
+    )
+    suspend fun plainIds(mark: String): List<String>
+
+    @Query("UPDATE notes SET title = :title, description = :description, body = :body WHERE id = :id")
+    suspend fun setTexts(id: String, title: String, description: String, body: String)
 
     // Trash. Moving to the trash only sets deletedAt; nothing is removed until the item is purged.
 

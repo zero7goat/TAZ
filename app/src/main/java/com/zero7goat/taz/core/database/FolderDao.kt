@@ -9,6 +9,15 @@ import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
+/** A deleted folder and the ids of what sat directly in it. */
+class DeletedFolder(
+    val folder: FolderEntity,
+    val subfolders: List<String>,
+    val notes: List<String>,
+    val credentials: List<String>,
+    val files: List<String>
+)
+
 @Dao
 interface FolderDao {
 
@@ -67,6 +76,59 @@ interface FolderDao {
         moveFilesOut(folder.id, parent)
         deleteById(folder.id)
     }
+
+    // What sits directly in a folder, so deleting it can be undone.
+
+    @Query("SELECT id FROM folders WHERE parentId = :folderId")
+    suspend fun subfolderIds(folderId: String): List<String>
+
+    @Query("SELECT id FROM notes WHERE folderId = :folderId")
+    suspend fun noteIdsIn(folderId: String): List<String>
+
+    @Query("SELECT id FROM credentials WHERE folderId = :folderId")
+    suspend fun credentialIdsIn(folderId: String): List<String>
+
+    @Query("SELECT id FROM files WHERE folderId = :folderId")
+    suspend fun fileIdsIn(folderId: String): List<String>
+
+    // Put back only what is still where the deletion left it; anything moved since stays there.
+
+    @Query("UPDATE folders SET parentId = :folderId WHERE id = :id AND parentId IS :from")
+    suspend fun putSubfolderBack(id: String, folderId: String, from: String?)
+
+    @Query("UPDATE notes SET folderId = :folderId WHERE id = :id AND folderId IS :from")
+    suspend fun putNoteBack(id: String, folderId: String, from: String?)
+
+    @Query("UPDATE credentials SET folderId = :folderId WHERE id = :id AND folderId IS :from")
+    suspend fun putCredentialBack(id: String, folderId: String, from: String?)
+
+    @Query("UPDATE files SET folderId = :folderId WHERE id = :id AND folderId IS :from")
+    suspend fun putFileBack(id: String, folderId: String, from: String?)
+
+    /** Deletes [folder] like [deleteKeepingContents] and returns what it held. */
+    @Transaction
+    suspend fun deleteRemembering(folder: FolderEntity): DeletedFolder {
+        val deleted = DeletedFolder(folder, subfolderIds(folder.id), noteIdsIn(folder.id), credentialIdsIn(folder.id), fileIdsIn(folder.id))
+        deleteKeepingContents(folder)
+        return deleted
+    }
+
+    /** Brings a deleted folder back with what it held. */
+    @Transaction
+    suspend fun undoDelete(deleted: DeletedFolder) {
+        val folder = deleted.folder
+        val left = folder.parentId
+        // Its parent may have been deleted meanwhile: then it comes back at the top level.
+        val parent = left?.takeIf { exists(it) > 0 }
+        upsert(folder.copy(parentId = parent))
+        deleted.subfolders.forEach { putSubfolderBack(it, folder.id, parent) }
+        deleted.notes.forEach { putNoteBack(it, folder.id, parent) }
+        deleted.credentials.forEach { putCredentialBack(it, folder.id, parent) }
+        deleted.files.forEach { putFileBack(it, folder.id, parent) }
+    }
+
+    @Query("SELECT COUNT(*) FROM folders WHERE id = :id")
+    suspend fun exists(id: String): Int
 
     // Used only by backup and restore.
 

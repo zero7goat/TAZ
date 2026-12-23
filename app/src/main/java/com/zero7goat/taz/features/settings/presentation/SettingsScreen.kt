@@ -100,6 +100,7 @@ private sealed interface SettingsDialog {
     data object RemindersChoice : SettingsDialog
     data object ReceiveLogin : SettingsDialog
     data object NewPhone : SettingsDialog
+    data object NewPhoneFile : SettingsDialog
     data object TestBackup : SettingsDialog
     data object Checkup : SettingsDialog
     data object History : SettingsDialog
@@ -245,7 +246,7 @@ fun SettingsScreen(
                     SettingRow("Check for updates", "Version $installedVersion", icon = TazIcons.Download) { UpdateController.check(context) }
             }
             Text(
-                text = "TAZ works offline. No account, no cloud, no tracking.\nIt only goes online when you check for updates.",
+                text = "TAZ works offline. No account, no cloud, no tracking.\nIt only goes online when you check for updates. Moving to a new phone stays on your own Wi-Fi.",
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 32.dp),
@@ -421,7 +422,7 @@ fun SettingsScreen(
             SectionHeader(SettingsSection.BACKUP) { section = null }
             SectionLabel("Backup")
             CardGroup {
-                SettingRow("Move to a new phone", "A short guide", icon = TazIcons.Phone) { dialog = SettingsDialog.NewPhone }
+                SettingRow("Move to a new phone", "Copy everything over Wi-Fi", icon = TazIcons.Phone) { dialog = SettingsDialog.NewPhone }
                 RowDivider()
                 SettingRow("Back up to a file", null, enabled = !busy, icon = TazIcons.Backup) {
                     scope.launch {
@@ -618,7 +619,8 @@ fun SettingsScreen(
             onSelect = { key -> scope.launch { featurePrefs.setAccent(key) } },
             onDismiss = { dialog = null }
         )
-        SettingsDialog.NewPhone -> NewPhoneGuideDialog(
+        SettingsDialog.NewPhone -> MoveToNewPhone(onUseFile = { dialog = SettingsDialog.NewPhoneFile }, onDismiss = { dialog = null })
+        SettingsDialog.NewPhoneFile -> NewPhoneGuideDialog(
             onBackUp = {
                 dialog = null
                 scope.launch {

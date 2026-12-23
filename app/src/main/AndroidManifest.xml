@@ -13,9 +13,14 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Added by WorkManager for network conditions TAZ never uses: removed, TAZ never checks the network. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
-    <!-- Used only when the user taps Settings > Check for updates: asks GitHub for the latest TAZ
-         release and downloads it. No vault data is ever sent, and nothing runs in the background. -->
+    <!-- Used only when the user taps Settings > Check for updates (asks GitHub for the latest TAZ
+         release and downloads it, sending no vault data), and for "Move to a new phone", which
+         connects two of the user's phones directly on their own Wi-Fi. Nothing runs in the background. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 17+: needed for that direct connection. Asked for when "Move to a new phone" is used. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Android 12+: hides other apps' floating windows while TAZ is open, so none can catch a passcode or tap. -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <!-- Lets TAZ hand a verified update to Android's installer. Android asks the user first. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 

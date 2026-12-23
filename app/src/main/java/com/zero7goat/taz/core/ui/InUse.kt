@@ -1,5 +1,6 @@
 package com.zero7goat.taz.core.ui
 
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
 import androidx.compose.runtime.Composable
@@ -50,14 +51,22 @@ fun InUseWhile(active: Boolean) {
     }
 }
 
-/** Counts typing on the on-screen keyboard, which is a window of another app, as use of TAZ. */
+/**
+ * For every text field in TAZ: counts typing on the on-screen keyboard (a window of another app) as
+ * use of TAZ, and asks the keyboard not to learn from it.
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun TypingCountsAsUse(lock: AppLockManager, content: @Composable () -> Unit) {
+fun PrivateTyping(lock: AppLockManager, content: @Composable () -> Unit) {
     val interceptor = remember(lock) {
         PlatformTextInputInterceptor { request, nextHandler ->
             nextHandler.startInputMethod(
-                PlatformTextInputMethodRequest { info -> TypingConnection(request.createInputConnection(info), lock) }
+                PlatformTextInputMethodRequest { info ->
+                    val connection = request.createInputConnection(info)
+                    // Asks the keyboard not to remember what is typed in TAZ. Most keyboards do as asked.
+                    info.imeOptions = info.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                    TypingConnection(connection, lock)
+                }
             )
         }
     }

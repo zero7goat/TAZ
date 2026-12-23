@@ -65,6 +65,7 @@ class PasskeyActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        com.zero7goat.taz.core.security.SecureWindow.blockOverlays(window)
         lock = AppContainer.lockManager(applicationContext)
         setResult(Activity.RESULT_CANCELED)
         enableEdgeToEdge()

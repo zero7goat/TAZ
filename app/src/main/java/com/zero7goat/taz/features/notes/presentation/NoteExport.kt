@@ -25,7 +25,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import com.zero7goat.taz.core.storage.ShareStaging
-import com.zero7goat.taz.core.storage.VaultPaths
+import com.zero7goat.taz.core.storage.FileAccess
 import com.zero7goat.taz.features.notes.data.NoteImageStore
 import com.zero7goat.taz.features.notes.domain.Sketches
 import java.io.File
@@ -186,7 +186,7 @@ internal object NoteExport {
     private fun fill(color: Int) = Paint().apply { this.color = color }
 
     private fun lay(context: Context, title: String, description: String, body: String): List<Piece> {
-        val store = NoteImageStore(VaultPaths.root(context.applicationContext))
+        val store = FileAccess.noteImages(context)
         val out = ArrayList<Piece>()
         if (title.isNotBlank()) out += Piece.Text(layout(title, 22f, bold = true), MARGIN)
         if (description.isNotBlank()) {
@@ -220,9 +220,9 @@ internal object NoteExport {
                     }
                     out += Piece.Gap(6f)
                 }
-                is Block.Image -> store.resolve(block.name)?.let { picture(it, null, null)?.let { p -> out += p; out += Piece.Gap(6f) } }
-                is Block.Sketch -> store.resolve(block.ref.name)?.let { ink ->
-                    val photo = block.ref.background?.let { store.resolve(it) }
+                is Block.Image -> store.read(block.name)?.let { picture(it, null, null)?.let { p -> out += p; out += Piece.Gap(6f) } }
+                is Block.Sketch -> store.read(block.ref.name)?.let { ink ->
+                    val photo = block.ref.background?.let { store.read(it) }
                     picture(photo ?: ink, if (photo != null) ink else null, block.ref.paper.takeIf { photo == null })?.let { p -> out += p; out += Piece.Gap(6f) }
                 }
             }
@@ -230,8 +230,7 @@ internal object NoteExport {
         return out
     }
 
-    private fun picture(file: File, over: File?, paper: Sketches.Paper?): Piece.Picture? {
-        if (!file.isFile) return null
+    private fun picture(file: ByteArray, over: ByteArray?, paper: Sketches.Paper?): Piece.Picture? {
         // Measured with the photo's own rotation, which decodeScaled applies.
         val first = decodeScaled(file) ?: return null
         val ratio = first.height.toFloat() / first.width.coerceAtLeast(1)
@@ -249,7 +248,7 @@ internal object NoteExport {
                 }
                 // Hardware bitmaps can't be drawn on a normal canvas.
                 canvas.drawBitmap(base.copy(Bitmap.Config.ARGB_8888, false), 0f, 0f, null)
-                over?.let { BitmapFactory.decodeFile(it.path) }?.let {
+                over?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.let {
                     canvas.drawBitmap(it, null, RectF(0f, 0f, flat.width.toFloat(), flat.height.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
                 }
                 flat

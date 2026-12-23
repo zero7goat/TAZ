@@ -1,6 +1,6 @@
 package com.zero7goat.taz.features.notes.presentation
 
-import com.zero7goat.taz.core.storage.VaultPaths
+import com.zero7goat.taz.core.storage.FileAccess
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -28,7 +28,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.zero7goat.taz.features.notes.data.NoteImageStore
-import java.io.File
+import java.nio.ByteBuffer
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -78,8 +78,7 @@ internal fun NoteImage(name: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val state by produceState<ImageState>(ImageState.Loading, name) {
         value = withContext(Dispatchers.IO) {
-            val file = NoteImageStore(VaultPaths.root(context)).resolve(name)
-            file?.let { decodeScaled(it) }?.let { ImageState.Ready(it.asImageBitmap()) } ?: ImageState.Missing
+            FileAccess.noteImages(context).read(name)?.let { decodeScaled(it) }?.let { ImageState.Ready(it.asImageBitmap()) } ?: ImageState.Missing
         }
     }
     val shape = RoundedCornerShape(8.dp)
@@ -114,23 +113,22 @@ internal fun NoteImage(name: String, modifier: Modifier = Modifier) {
 
 private const val MAX_IMAGE_DIMENSION = 1600
 
-/** Decodes [file] so neither side exceeds about [MAX_IMAGE_DIMENSION] pixels, or returns null. */
-internal fun decodeScaled(file: File): Bitmap? {
-    if (!file.isFile) return null
+/** Decodes the picture in [bytes] so neither side exceeds about [MAX_IMAGE_DIMENSION] pixels, or returns null. */
+internal fun decodeScaled(bytes: ByteArray): Bitmap? {
     return try {
         if (Build.VERSION.SDK_INT >= 28) {
             // ImageDecoder also applies the photo's EXIF rotation.
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
                 decoder.setTargetSampleSize(sampleSizeFor(info.size.width, info.size.height))
             }
         } else {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.path, bounds)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             val options = BitmapFactory.Options().apply {
                 inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight)
             }
-            BitmapFactory.decodeFile(file.path, options)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         }
     } catch (e: Exception) {
         null

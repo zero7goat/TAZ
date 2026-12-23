@@ -38,7 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /** The versionCode whose "What's new" this build shows. */
-const val WHATS_NEW_VERSION = 12
+const val WHATS_NEW_VERSION = 13
 
 private class Page(val icon: ImageVector, val title: String, val text: String)
 
@@ -48,7 +48,7 @@ fun WelcomeScreen(onDone: (setUpLock: Boolean) -> Unit) {
     val pages = remember {
         listOf(
             Page(TazIcons.Shield, "Welcome to TAZ", "One private place for your notes, passwords, two-factor codes and files."),
-            Page(TazIcons.Lock, "Everything stays on this phone", "TAZ works offline. No account, no cloud, no tracking. It only goes online if you tap Check for updates in Settings, and never sends your data. Your data is encrypted with a key that never leaves the phone."),
+            Page(TazIcons.Lock, "Everything stays on this phone", "TAZ works offline. No account, no cloud, no tracking. It only goes online if you tap Check for updates in Settings, and never sends your data to anyone. Your data is encrypted with a key that never leaves the phone."),
             Page(TazIcons.Backup, "Keep a backup", "Because nothing is in the cloud, a lost phone means lost data unless you keep a backup. Turn on automatic encrypted backups in Settings, and print the emergency sheet.")
         )
     }
@@ -99,11 +99,11 @@ fun WelcomeScreen(onDone: (setUpLock: Boolean) -> Unit) {
 fun WhatsNewScreen(onDone: () -> Unit) {
     val items = remember {
         listOf(
-            Page(TazIcons.File, "Files open as files", "Tap a file and you see it straight away. Draw, crop, sign and share are along the bottom; tags, dates and text are in Details."),
-            Page(TazIcons.Edit, "Rename in place", "Long-press a file, note, login or folder and tap Rename."),
-            Page(TazIcons.Checkbox, "Notes look right while you write", "Real checkboxes you can tap, headings, bold and links show as you type. Enter goes on with a list."),
-            Page(TazIcons.Mic, "Better voice notes", "Pause and go on, listen before saving, and give it a name. In a note, tap + > Voice note, and play it right there."),
-            Page(TazIcons.Autofill, "Autofill does more", "Signing up somewhere? Let TAZ make a strong password and save it. Sign-ins over two screens and two-factor codes work better too.")
+            Page(TazIcons.Lock, "Notes are encrypted", "The text, titles, earlier versions, pictures and sketches of all your notes are now encrypted on this phone, like your passwords. Older notes are converted by themselves."),
+            Page(TazIcons.Phone, "Move to a new phone", "Scan a code and everything copies straight across on your own Wi-Fi. No cloud, no file to carry. It's in Settings > Backup and transfer."),
+            Page(TazIcons.Page, "Better scanning", "TAZ finds the edges of the page, straightens it and turns the paper white. Tap a scanned page to change its corners or look."),
+            Page(TazIcons.Restore, "Undo", "Renamed, moved or deleted the wrong thing? Tap Undo at the bottom of the screen."),
+            Page(TazIcons.Shield, "Harder to spy on", "Other apps can't draw over TAZ, and the keyboard is asked not to remember what you type here.")
         )
     }
     Column(
@@ -113,7 +113,7 @@ fun WhatsNewScreen(onDone: () -> Unit) {
             .padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("What's new in TAZ 2.8", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(vertical = 16.dp))
+        Text("What's new in TAZ 2.9", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(vertical = 16.dp))
         Column(
             Modifier
                 .weight(1f)

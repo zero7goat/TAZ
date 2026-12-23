@@ -7,6 +7,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.zero7goat.taz.core.security.AppLockManager
+import com.zero7goat.taz.core.security.SecureWindow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -21,6 +22,7 @@ abstract class LockedActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        SecureWindow.blockOverlays(window)
         lock = AppContainer.lockManager(applicationContext)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -31,6 +33,9 @@ abstract class LockedActivity : FragmentActivity() {
             }
         }
     }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean =
+        SecureWindow.refusesTouch(this, event) || super.dispatchTouchEvent(event)
 
     override fun onUserInteraction() {
         super.onUserInteraction()

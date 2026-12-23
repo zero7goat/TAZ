@@ -72,7 +72,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.zero7goat.taz.core.ui.countsAsUse
-import com.zero7goat.taz.core.storage.VaultPaths
+import com.zero7goat.taz.core.storage.FileAccess
 import com.zero7goat.taz.core.ui.TazIcons
 import com.zero7goat.taz.features.notes.data.NoteImageStore
 import com.zero7goat.taz.features.notes.domain.Sketches
@@ -128,14 +128,14 @@ fun SketchEditorDialog(
     onInterrupted: (Bitmap, Sketches.Paper) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
-    val store = remember(context) { NoteImageStore(VaultPaths.root(context.applicationContext)) }
+    val store = remember(context) { FileAccess.noteImages(context) }
     val background = existing?.background ?: photoName
 
     // The earlier ink and the photo, decoded once.
     val page by produceState<SketchPage?>(null, existing?.name, background) {
         value = withContext(Dispatchers.IO) {
-            val ink = interrupted?.ink ?: existing?.name?.let { name -> store.resolve(name)?.takeIf { it.isFile }?.let { decodeFull(it.path) } }
-            val photo = background?.let { name -> store.resolve(name)?.let { decodeScaled(it) } }
+            val ink = interrupted?.ink ?: existing?.name?.let { name -> store.read(name)?.let { decodeFull(it) } }
+            val photo = background?.let { name -> store.read(name)?.let { decodeScaled(it) } }
             SketchPage(ink, photo, photo?.let { Sketches.heightForPhoto(it.width, it.height) })
         }
     }
@@ -222,8 +222,8 @@ private fun flatten(photo: Bitmap, ink: Bitmap): Bitmap {
     return out
 }
 
-private fun decodeFull(path: String): Bitmap? = try {
-    BitmapFactory.decodeFile(path)
+private fun decodeFull(bytes: ByteArray): Bitmap? = try {
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
 } catch (e: Exception) {
     null
 } catch (e: OutOfMemoryError) {
@@ -524,18 +524,18 @@ internal fun NoteSketch(ref: Sketches.Ref, onEdit: (() -> Unit)?, modifier: Modi
     val context = LocalContext.current
     val loaded by produceState<Pair<Bitmap?, Bitmap?>?>(null, ref.name, ref.background) {
         value = withContext(Dispatchers.IO) {
-            val store = NoteImageStore(VaultPaths.root(context.applicationContext))
-            val ink = store.resolve(ref.name)?.takeIf { it.isFile }?.let { file ->
+            val store = FileAccess.noteImages(context)
+            val ink = store.read(ref.name)?.let { bytes ->
                 try {
                     // Half size is plenty on a phone and keeps memory low.
-                    BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 2 })
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = 2 })
                 } catch (e: Exception) {
                     null
                 } catch (e: OutOfMemoryError) {
                     null
                 }
             }
-            val photo = ref.background?.let { name -> store.resolve(name)?.let { decodeScaled(it) } }
+            val photo = ref.background?.let { name -> store.read(name)?.let { decodeScaled(it) } }
             ink to photo
         }
     }

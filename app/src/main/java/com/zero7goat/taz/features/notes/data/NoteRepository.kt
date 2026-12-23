@@ -172,7 +172,12 @@ class NoteRepository(
         val store = images ?: return
         val released = body?.let { NoteImageStore.referencedImageNames(it) }.orEmpty()
         if (released.isEmpty()) return
-        val stillUsed = noteDao.getAllBodies().flatMapTo(HashSet()) { NoteImageStore.referencedImageNames(it) }
+        val bodies = try {
+            noteDao.getAllBodies()
+        } catch (e: FieldCipherException) {
+            return // a note can't be read, so nobody can tell what it shows: keep the images
+        }
+        val stillUsed = bodies.flatMapTo(HashSet()) { NoteImageStore.referencedImageNames(it) }
         withContext(Dispatchers.IO) { store.delete(released - stillUsed) }
     }
 
@@ -183,10 +188,14 @@ class NoteRepository(
      */
     suspend fun cleanupUnusedImages() {
         val store = images ?: return
-        val current = noteDao.getAllBodies()
+        val (current, versions) = try {
+            noteDao.getAllBodies() to history?.getAllVersionBodies().orEmpty()
+        } catch (e: FieldCipherException) {
+            return
+        }
         if (current.isEmpty()) return
         // Earlier versions count too: restoring one must not show a missing image.
-        val bodies = current + (history?.getAllVersionBodies() ?: emptyList())
+        val bodies = current + versions
         withContext(Dispatchers.IO) { store.deleteUnreferenced(bodies, olderThanMs = ORPHAN_MIN_AGE_MS) }
     }
 
@@ -196,7 +205,7 @@ class NoteRepository(
     suspend fun rename(id: String, title: String) {
         val note = noteDao.getById(id) ?: return
         val clean = title.trim()
-        if (clean == note.title) return
+        if (clean == note.title || UnreadableNote.isOne(note)) return
         val timestamp = now()
         noteDao.setTitle(id, clean, timestamp)
         keepVersion(note, note.copy(title = clean), timestamp)

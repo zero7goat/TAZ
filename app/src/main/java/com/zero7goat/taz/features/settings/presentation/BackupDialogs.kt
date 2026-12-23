@@ -309,7 +309,7 @@ fun TransferDialog(state: TransferState, onDismiss: () -> Unit) {
 fun NewPhoneGuideDialog(onBackUp: () -> Unit, onRestore: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Move to a new phone") },
+        title = { Text("Move with a file") },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("TAZ has no account or cloud, so your data moves in one encrypted file that you carry over yourself.", style = MaterialTheme.typography.bodyMedium)

@@ -44,8 +44,25 @@ data class NoteTemplateEntity(
 @Dao
 interface NoteHistoryDao {
     /** Bodies of every saved version, so images they show are not cleaned up. */
-    @Query("SELECT body FROM note_versions")
-    suspend fun getAllVersionBodies(): List<String>
+    suspend fun getAllVersionBodies(): List<String> = versionBodyRows().map { it.text }
+
+    @Query("SELECT id, body AS text FROM note_versions")
+    suspend fun versionBodyRows(): List<TextRow>
+
+    // Used only while encrypting notes from before 2.9 (NoteSealer).
+
+    @Query(
+        "SELECT id FROM note_versions WHERE (title != '' AND substr(title, 1, length(:mark)) != :mark) " +
+            "OR (description != '' AND substr(description, 1, length(:mark)) != :mark) " +
+            "OR (body != '' AND substr(body, 1, length(:mark)) != :mark)"
+    )
+    suspend fun plainVersionIds(mark: String): List<String>
+
+    @Query("SELECT * FROM note_versions WHERE id = :id")
+    suspend fun versionById(id: String): NoteVersionEntity?
+
+    @Query("UPDATE note_versions SET title = :title, description = :description, body = :body WHERE id = :id")
+    suspend fun setVersionTexts(id: String, title: String, description: String, body: String)
 
     @Insert
     suspend fun insertVersion(version: NoteVersionEntity)

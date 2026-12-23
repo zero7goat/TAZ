@@ -174,6 +174,8 @@ class CredentialRepository(
 
     suspend fun setFavorite(id: String, isFavorite: Boolean) = dao.setFavorite(id, isFavorite)
 
+    suspend fun nameOf(id: String): String? = dao.getById(id)?.serviceName
+
     /** Changes only the name of a login. Nothing secret is read. */
     suspend fun rename(id: String, name: String) {
         val clean = name.trim()

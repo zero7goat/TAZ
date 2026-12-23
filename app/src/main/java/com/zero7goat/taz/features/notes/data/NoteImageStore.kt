@@ -1,7 +1,9 @@
 package com.zero7goat.taz.features.notes.data
 
+import com.zero7goat.taz.core.storage.VaultFileCipher
 import java.io.File
 import java.io.FileOutputStream
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.util.UUID
@@ -15,10 +17,10 @@ import java.util.UUID
  * user's file, and every name read back from a note or a backup is checked against [NAME_PATTERN]
  * before it is used, so a reference can never point outside [directory].
  *
- * Images are stored as copies in the app's private storage; like stored files, they are not
- * encrypted. Layout: `<baseDir>/vault/note_images/<uuid>.<ext>`.
+ * Images are stored in the app's private storage, encrypted with [cipher] like stored files (since
+ * TAZ 2.9; older ones are plain until [encryptPlain] has run). Layout: `<baseDir>/vault/note_images/<uuid>.<ext>`.
  */
-class NoteImageStore(baseDir: File) {
+class NoteImageStore(baseDir: File, private val cipher: VaultFileCipher? = null) {
 
     val directory = File(baseDir, RELATIVE_DIR)
 
@@ -34,18 +36,12 @@ class NoteImageStore(baseDir: File) {
         val name = "${UUID.randomUUID()}.$ext"
         val temp = File(directory, "$name.part")
         try {
-            var total = 0L
+            val limited = LimitedStream(input, maxBytes)
             FileOutputStream(temp).use { output ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    total += read
-                    if (total > maxBytes) throw ImageTooLargeException()
-                    output.write(buffer, 0, read)
-                }
+                if (cipher != null) cipher.encrypt(limited, output, name) else limited.copyTo(output, 64 * 1024)
                 output.fd.sync()
             }
+            val total = limited.total
             if (total == 0L) throw IOException("Empty image")
             if (!temp.renameTo(File(directory, name))) throw IOException("Cannot store image")
             return name
@@ -57,9 +53,80 @@ class NoteImageStore(baseDir: File) {
     /** The stored file for [name], or null if the name is not a valid image name. It may not exist. */
     fun resolve(name: String): File? = if (isValidName(name)) File(directory, name) else null
 
+    /** Opens the picture [name] for reading, decrypted. Null if there is none. */
+    fun open(name: String): InputStream? {
+        val file = resolve(name)?.takeIf { it.isFile } ?: return null
+        return cipher?.open(file, name) ?: file.inputStream()
+    }
+
+    /** The whole picture [name], or null if it is missing or can't be read. */
+    fun read(name: String): ByteArray? = try {
+        open(name)?.use { it.readBytes() }
+    } catch (e: IOException) {
+        null
+    } catch (e: OutOfMemoryError) {
+        null
+    }
+
+    /**
+     * Encrypts pictures stored before 2.9. Each is checked by reading it back before it replaces
+     * the plain one, and keeps its date. Returns how many are still plain.
+     */
+    fun encryptPlain(): Int {
+        val sealer = cipher ?: return 0
+        var left = 0
+        storedNames().forEach { name ->
+            val file = File(directory, name)
+            if (sealer.isEncrypted(file)) return@forEach
+            val temp = File(directory, "$name.part")
+            try {
+                val date = file.lastModified()
+                FileOutputStream(temp).use { out ->
+                    file.inputStream().use { sealer.encrypt(it, out, name) }
+                    out.fd.sync()
+                }
+                val same = sealer.open(temp, name).buffered().use { a -> file.inputStream().buffered().use { b -> sameContent(a, b) } }
+                if (!same) throw IOException("Check failed")
+                temp.setLastModified(date)
+                if (!temp.renameTo(file)) throw IOException("Cannot replace image")
+            } catch (e: Exception) {
+                left++ // kept as it was; tried again next start
+            } finally {
+                temp.delete()
+            }
+        }
+        return left
+    }
+
+    private fun sameContent(a: InputStream, b: InputStream): Boolean {
+        while (true) {
+            val x = a.read()
+            if (x != b.read()) return false
+            if (x < 0) return true
+        }
+    }
+
+    /** Counts what is read and stops at [max]. */
+    private class LimitedStream(source: InputStream, private val max: Long) : FilterInputStream(source) {
+        var total = 0L
+            private set
+
+        private fun count(n: Int): Int {
+            if (n > 0) total += n
+            if (total > max) throw ImageTooLargeException()
+            return n
+        }
+
+        override fun read(): Int = super.read().also { if (it >= 0) count(1) }
+        override fun read(b: ByteArray, off: Int, len: Int): Int = count(super.read(b, off, len))
+    }
+
     /** Names of every stored image. */
     fun storedNames(): Set<String> =
         directory.listFiles()?.filter { it.isFile && isValidName(it.name) }?.map { it.name }?.toSet().orEmpty()
+
+    /** How much room the stored images take. */
+    fun totalBytes(): Long = storedNames().sumOf { resolve(it)?.length() ?: 0L }
 
     /** Deletes the images named in [names]. Invalid names are ignored. */
     fun delete(names: Collection<String>) {

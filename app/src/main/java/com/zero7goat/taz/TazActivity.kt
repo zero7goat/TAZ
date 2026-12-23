@@ -43,6 +43,7 @@ class TazActivity : FragmentActivity() {
 
         // Secure until the saved "hide in recent apps" setting says otherwise.
         SecureWindow.refresh(window)
+        SecureWindow.blockOverlays(window)
         enableEdgeToEdge()
 
         lifecycleScope.launch {
@@ -70,6 +71,14 @@ class TazActivity : FragmentActivity() {
             // Decrypted viewing copies never outlive a session.
             FileAccess.clearViewCache(applicationContext)
             java.io.File(cacheDir, "making").deleteRecursively()
+            // The same for notes and their pictures from before 2.9.
+            try {
+                com.zero7goat.taz.features.notes.data.NoteSealer.run(applicationContext)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Tried again next start; every note stays readable meanwhile.
+            }
             // Files stored before 2.0 (or just restored) are encrypted in the background, one at a time.
             try {
                 if (VaultFileMigrator.run(applicationContext) == 0) FeaturePrefs(applicationContext).setFilesEncrypted()
@@ -92,6 +101,7 @@ class TazActivity : FragmentActivity() {
                 if (it == LockState.Locked) {
                     FileAccess.clearViewCache(applicationContext)
                     com.zero7goat.taz.features.files.presentation.FileThumbnails.clear()
+                    com.zero7goat.taz.core.ui.UndoOffers.clear()
                 }
             }
         }
@@ -126,6 +136,9 @@ class TazActivity : FragmentActivity() {
         setIntent(intent)
         AppShortcuts.accept(intent)
     }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean =
+        SecureWindow.refusesTouch(this, event) || super.dispatchTouchEvent(event)
 
     override fun onUserInteraction() {
         super.onUserInteraction()

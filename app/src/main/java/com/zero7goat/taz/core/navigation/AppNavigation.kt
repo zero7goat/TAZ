@@ -496,6 +496,7 @@ private fun ShellContent(
     shellStateHolder.SaveableStateProvider("shell") {
         // Made in here, so each tab's place is kept together with the shell while a page is open on top.
         val tabStateHolder = rememberSaveableStateHolder()
+        com.zero7goat.taz.core.ui.ShowUndoOffers(snackbarHostState, isList = true)
         CompositionLocalProvider(LocalOpenSearch provides onOpenSearch, LocalSnackbar provides snackbarHostState) {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
@@ -511,7 +512,7 @@ private fun ShellContent(
                 // (leaving a folder, clearing a search) is composed later, so it still comes first.
                 BackHandler(enabled = currentRoute != Route.Notes) { onSelectRoute(Route.Notes) }
                 Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                    ContentFrame {
+                    ContentFrame(ownMessages = false) {
                         // Tabs switch instantly, and each keeps its own scroll position and state.
                         val route = currentRoute
                         tabStateHolder.SaveableStateProvider(route.path) {
@@ -565,7 +566,7 @@ private val Screen.depth: Int
  * still fills the whole screen so there are no bands.
  */
 @Composable
-private fun ContentFrame(content: @Composable () -> Unit) {
+private fun ContentFrame(ownMessages: Boolean = true, content: @Composable () -> Unit) {
     // A Surface (not a plain background) so every screen inherits the theme's content colour.
     // Without it, icons drawn outside a Surface (back arrows, toolbar actions) fall back to
     // black and disappear in the dark themes.
@@ -576,7 +577,8 @@ private fun ContentFrame(content: @Composable () -> Unit) {
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             // Its own snackbar, for Undo and messages on full-screen pages (editors, Storage).
-            com.zero7goat.taz.core.ui.WithSnackbar(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) { content() }
+            if (ownMessages) com.zero7goat.taz.core.ui.WithSnackbar(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) { content() }
+            else Box(Modifier.widthIn(max = ContentMaxWidth).fillMaxSize()) { content() }
         }
     }
 }

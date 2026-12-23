@@ -745,6 +745,7 @@ fun <T> PageContent(
 @Composable
 fun WithSnackbar(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val host = remember { SnackbarHostState() }
+    ShowUndoOffers(host, isList = false)
     androidx.compose.runtime.CompositionLocalProvider(LocalSnackbar provides host) {
         Box(modifier) {
             content()

@@ -106,7 +106,12 @@ object StorageMeter {
         val trashed = files.filter { it.deletedAt != null }
 
         val store = NoteImageStore(VaultPaths.root(app))
-        val bodies = database.noteDao().getAllBodies() + database.noteHistoryDao().getAllVersionBodies()
+        // If a note can't be read, nobody can tell which images it shows: none counts as unused.
+        val bodies = try {
+            database.noteDao().getAllBodies() + database.noteHistoryDao().getAllVersionBodies()
+        } catch (e: com.zero7goat.taz.core.security.FieldCipherException) {
+            emptyList()
+        }
         val referenced = bodies.flatMapTo(HashSet()) { NoteImageStore.referencedImageNames(it) }
         val now = System.currentTimeMillis()
         val imageFiles = store.directory.listFiles()?.filter { it.isFile && NoteImageStore.isValidName(it.name) }.orEmpty()

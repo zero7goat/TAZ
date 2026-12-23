@@ -4,7 +4,10 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import com.zero7goat.taz.core.security.KeystoreFieldCipher
 import com.zero7goat.taz.core.security.VaultMode
+import com.zero7goat.taz.features.notes.data.SealedNoteDao
+import com.zero7goat.taz.features.notes.data.SealedNoteHistoryDao
 import com.zero7goat.taz.core.tags.ItemTagEntity
 import com.zero7goat.taz.core.tags.TagDao
 import com.zero7goat.taz.core.tags.TagEntity
@@ -34,9 +37,9 @@ import com.zero7goat.taz.features.passwords.data.CredentialEntity
         FolderEntity::class, NoteEntity::class, CredentialEntity::class, FileEntity::class,
         TagEntity::class, ItemTagEntity::class, CategoryEntity::class, NoteFieldsEntity::class,
         AppLinkEntity::class, NoteVersionEntity::class, NoteTemplateEntity::class, PasskeyEntity::class,
-        AttachmentEntity::class, FileTextEntity::class
+        AttachmentEntity::class, FileTextEntity::class, VaultKeyEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = true
 )
 abstract class TazDatabase : RoomDatabase() {
@@ -47,7 +50,18 @@ abstract class TazDatabase : RoomDatabase() {
 
     abstract fun categoryDao(): CategoryDao
 
-    abstract fun noteDao(): NoteDao
+    /** The notes as stored. Only the converter needs this; everything else uses [noteDao]. */
+    abstract fun rawNoteDao(): NoteDao
+
+    abstract fun vaultKeyDao(): VaultKeyDao
+
+    /** Encrypts note text with this vault's own key. */
+    val vaultText by lazy { VaultText(vaultKeyDao(), KeystoreFieldCipher()) }
+
+    private val sealedNotes by lazy { SealedNoteDao(rawNoteDao(), vaultText) }
+    private val sealedHistory by lazy { SealedNoteHistoryDao(rawNoteHistoryDao(), vaultText) }
+
+    fun noteDao(): NoteDao = sealedNotes
 
     abstract fun credentialDao(): CredentialDao
 
@@ -57,7 +71,9 @@ abstract class TazDatabase : RoomDatabase() {
 
     abstract fun appLinkDao(): AppLinkDao
 
-    abstract fun noteHistoryDao(): NoteHistoryDao
+    abstract fun rawNoteHistoryDao(): NoteHistoryDao
+
+    fun noteHistoryDao(): NoteHistoryDao = sealedHistory
 
     abstract fun passkeyDao(): PasskeyDao
 

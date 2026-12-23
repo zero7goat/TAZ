@@ -105,7 +105,11 @@ object QrDecoder {
  * permission before showing it.
  */
 @Composable
-fun QrScannerDialog(onResult: (String) -> Unit, onDismiss: () -> Unit) {
+fun QrScannerDialog(
+    onResult: (String) -> Unit,
+    onDismiss: () -> Unit,
+    hint: String = "Point the camera at the QR code from the website's two-factor setup page."
+) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().countsAsUse().background(Color.Black)) {
             CameraPreview(onResult = onResult)
@@ -121,7 +125,7 @@ fun QrScannerDialog(onResult: (String) -> Unit, onDismiss: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    "Point the camera at the QR code from the website's two-factor setup page.",
+                    hint,
                     color = Color.White,
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyMedium

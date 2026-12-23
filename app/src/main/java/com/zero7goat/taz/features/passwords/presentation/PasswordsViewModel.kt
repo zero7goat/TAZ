@@ -1,5 +1,7 @@
 package com.zero7goat.taz.features.passwords.presentation
 
+import com.zero7goat.taz.core.ui.UndoOffers
+import com.zero7goat.taz.core.ui.quoted
 import com.zero7goat.taz.core.database.FolderAccess
 import com.zero7goat.taz.core.security.folderAccess
 
@@ -269,7 +271,7 @@ class PasswordsViewModel(
 
     /** Moves a folder with everything in it; never into itself or its own subfolders. */
     fun moveFolder(folder: FolderEntity, parentId: String?) {
-        viewModelScope.launch { folderRepository.moveFolder(folder, parentId) }
+        viewModelScope.launch { folderRepository.moveFolderWithUndo(folder, parentId, viewModelScope) }
     }
 
     /** Puts trashed logins back (Undo). */
@@ -284,14 +286,12 @@ class PasswordsViewModel(
     }
 
     fun renameFolder(folder: FolderEntity, name: String) {
-        val trimmed = name.trim()
-        if (trimmed.isEmpty() || trimmed == folder.name) return
-        viewModelScope.launch { folderRepository.updateFolder(folder.copy(name = trimmed)) }
+        viewModelScope.launch { folderRepository.renameFolderWithUndo(folder, name, viewModelScope) }
     }
 
     /** Deletes the folder and its subfolders. Logins inside are kept and move to the top level. */
     fun deleteFolder(folder: FolderEntity) {
-        viewModelScope.launch { folderRepository.deleteFolder(folder) }
+        viewModelScope.launch { folderRepository.deleteFolderWithUndo(folder, viewModelScope) }
     }
 
     fun moveCredential(id: String, folderId: String?) {
@@ -330,7 +330,12 @@ class PasswordsViewModel(
     }
 
     fun rename(id: String, name: String) {
-        viewModelScope.launch { repository.rename(id, name) }
+        viewModelScope.launch {
+            val before = repository.nameOf(id) ?: return@launch
+            repository.rename(id, name)
+            val clean = name.trim()
+            if (clean.isNotEmpty() && clean != before) UndoOffers.offer("Renamed to ${quoted(clean)}") { viewModelScope.launch { repository.rename(id, before) } }
+        }
     }
 
     fun setFavorite(ids: Collection<String>, isFavorite: Boolean) {
@@ -623,7 +628,11 @@ class PasswordsViewModel(
     fun deleteCurrent() {
         viewModelScope.launch {
             editorLock.withLock {
-                _editor.value.credentialId?.let { repository.delete(it) }
+                _editor.value.credentialId?.let { id ->
+                    val name = repository.nameOf(id)
+                    repository.delete(id)
+                    if (name != null) UndoOffers.offer("${quoted(name)} moved to trash", onList = true) { restoreCredentials(listOf(id)) }
+                }
                 resetEditorLocked()
             }
         }
