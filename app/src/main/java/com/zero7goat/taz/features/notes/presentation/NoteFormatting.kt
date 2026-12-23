@@ -9,12 +9,25 @@ import androidx.compose.ui.text.TextRange
 
 /**
  * Wraps the selection in [prefix] and [suffix]. With no selection, inserts the pair around
- * [placeholder] and selects the placeholder so typing replaces it.
+ * [placeholder] and selects the placeholder so typing replaces it. Used again on the same words, it
+ * takes the marks off.
  */
 internal fun TextFieldState.wrapSelection(prefix: String, suffix: String, placeholder: String) {
     edit {
         val start = selection.min
         val end = selection.max
+        val text = asCharSequence()
+        // Already between these marks: the button takes them off again.
+        val inside = start >= prefix.length && end + suffix.length <= text.length &&
+            text.subSequence(start - prefix.length, start).toString() == prefix &&
+            text.subSequence(end, end + suffix.length).toString() == suffix
+        val partOfLonger = prefix == "*" && (start >= 2 && text[start - 2] == '*') != (start >= 3 && text[start - 3] == '*')
+        if (inside && !partOfLonger) {
+            replace(end, end + suffix.length, "")
+            replace(start - prefix.length, start, "")
+            selection = TextRange(start - prefix.length, end - prefix.length)
+            return@edit
+        }
         if (start == end) {
             replace(start, end, prefix + placeholder + suffix)
             selection = TextRange(start + prefix.length, start + prefix.length + placeholder.length)
@@ -32,7 +45,9 @@ internal fun TextFieldState.wrapSelection(prefix: String, suffix: String, placeh
  */
 internal fun TextFieldState.toggleLinePrefix(
     prefix: String,
-    recognised: List<String> = listOf(prefix)
+    recognised: List<String> = listOf(prefix),
+    /** Marks of another kind of list: they are changed into [prefix]. */
+    others: List<String> = emptyList()
 ) {
     edit {
         val text = asCharSequence().toString()
@@ -46,13 +61,15 @@ internal fun TextFieldState.toggleLinePrefix(
         val blockEnd = if (newlineAfter < 0) text.length else newlineAfter
 
         val lines = text.substring(blockStart, blockEnd).split('\n')
-        val allHavePrefix = lines.all { line -> recognised.any { line.startsWith(it) } }
+        // The longer mark counts: "- [ ] " is a box, not a "- " line.
+        fun markOf(line: String) = (recognised + others).filter { line.startsWith(it) }.maxByOrNull { it.length }
+        val allHavePrefix = lines.all { line -> markOf(line).let { it != null && it in recognised } }
         val result = lines.joinToString("\n") { line ->
-            val existing = recognised.firstOrNull { line.startsWith(it) }
+            val existing = markOf(line)
             when {
                 allHavePrefix -> line.removePrefix(existing ?: "")
-                existing != null -> line
-                else -> prefix + line
+                existing != null && existing in recognised -> line
+                else -> prefix + line.removePrefix(existing ?: "")
             }
         }
         replace(blockStart, blockEnd, result)

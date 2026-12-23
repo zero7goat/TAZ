@@ -7,8 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,7 +22,6 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,30 +55,15 @@ internal val ZipTypes = setOf("application/zip", "application/x-zip-compressed",
 
 internal class FileTool(val label: String, val icon: ImageVector, val onClick: () -> Unit)
 
-/** What can be done with this kind of file, right under its preview. */
-@Composable
-internal fun FileToolRow(tools: List<FileTool>) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        tools.forEach { tool ->
-            FilledTonalButton(onClick = tool.onClick) {
-                Icon(tool.icon, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(8.dp))
-                Text(tool.label)
-            }
-        }
-    }
-}
-
 /** The ⋮ menu of a file: what is needed now and then. */
 @Composable
 internal fun FileMoreMenu(
-    canOpen: Boolean,
+    isFavorite: Boolean,
     lockAvailable: Boolean,
     isLocked: Boolean,
     canShrink: Boolean,
+    onToggleFavorite: () -> Unit,
+    onRename: () -> Unit,
     onOpenExternal: () -> Unit,
     onShrink: () -> Unit,
     onToggleLock: () -> Unit,
@@ -92,7 +74,17 @@ internal fun FileMoreMenu(
         IconButton(onClick = { open = true }) { Icon(TazIcons.More, contentDescription = "More options") }
         TazMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
-                text = { Text("Open in another app") }, enabled = canOpen,
+                text = { Text(if (isFavorite) "Remove from favorites" else "Add to favorites") },
+                leadingIcon = { Icon(if (isFavorite) TazIcons.StarFilled else TazIcons.Star, contentDescription = null) },
+                onClick = { open = false; onToggleFavorite() }
+            )
+            DropdownMenuItem(
+                text = { Text("Rename") },
+                leadingIcon = { Icon(TazIcons.Edit, contentDescription = null) },
+                onClick = { open = false; onRename() }
+            )
+            DropdownMenuItem(
+                text = { Text("Open in another app") },
                 leadingIcon = { Icon(TazIcons.OpenExternal, contentDescription = null) },
                 onClick = { open = false; onOpenExternal() }
             )

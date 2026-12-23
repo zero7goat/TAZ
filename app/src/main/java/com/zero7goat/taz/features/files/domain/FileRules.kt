@@ -97,3 +97,25 @@ fun formatFileSize(bytes: Long, locale: Locale = Locale.getDefault()): String {
     }
     return String.format(locale, "%.1f %s", value, units[unit])
 }
+
+/** How many characters of [name] come before its ending: 7 for "Invoice.pdf", all of "README". */
+fun stemLength(name: String): Int {
+    val dot = name.lastIndexOf('.')
+    return if (dot > 0 && extensionOf(name).isNotEmpty()) dot else name.length
+}
+
+/**
+ * The new name for a file called [old] when [typed] was entered: without an ending of its own it
+ * keeps the old one, so a renamed file still opens as what it is.
+ */
+fun keepExtension(old: String, typed: String): String {
+    val name = typed.trim().trimEnd('.')
+    if (name.isEmpty()) return old
+    val ending = old.substring(stemLength(old))
+    if (ending.isEmpty() || name.endsWith(ending, ignoreCase = true)) return name
+    val typedEnding = extensionOf(name)
+    // "Notes v1.2" has a dot but no ending: only a known kind of file counts as one.
+    val known = typedEnding in ImageExtensions || typedEnding in VideoExtensions || typedEnding in AudioExtensions ||
+        typedEnding in DocumentExtensions || typedEnding in ArchiveExtensions || typedEnding in TextExtensions
+    return if (known) name else name + ending
+}

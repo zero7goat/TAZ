@@ -1,6 +1,5 @@
 package com.zero7goat.taz.features.files.presentation
 
-import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.foundation.layout.width
 import com.zero7goat.taz.core.ui.CardPanel
@@ -29,8 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -47,14 +45,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zero7goat.taz.core.storage.extensionOf
 import com.zero7goat.taz.core.ui.TazIcons
-import com.zero7goat.taz.core.ui.AnimatedIcon
 import com.zero7goat.taz.features.files.data.FileEntity
 import com.zero7goat.taz.features.files.domain.fileCategory
 import com.zero7goat.taz.features.files.domain.FileCategory
@@ -64,20 +59,25 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private class FileLoad(val file: FileEntity?)
 
 /**
- * Full-screen view of one stored file: a preview where possible (images, text, PDF), its
- * details, and actions to share, open in another app, edit, favorite and delete.
+ * One stored file. It opens as the file itself: the photo, the PDF, the text, the sound or the
+ * video, full screen. What can be done with it is along the bottom, the rest is in the ⋮ menu, and
+ * Details holds its tags, words, dates and description.
  */
 @Composable
 fun FileDetailScreen(fileId: String, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val appContext = LocalContext.current.applicationContext
     val viewModel: FilesViewModel = viewModel(factory = FilesViewModel.factory(appContext))
-    val loaded by produceState<FileLoad?>(null, fileId) {
-        viewModel.observeFile(fileId).collect { value = FileLoad(it) }
+    // Swiping between photos changes which file this page is about.
+    var shownId by rememberSaveable(fileId) { mutableStateOf(fileId) }
+    val loaded by produceState<FileLoad?>(null, shownId) {
+        viewModel.observeFile(shownId).collect { value = FileLoad(it) }
     }
 
     Surface(
@@ -89,26 +89,23 @@ fun FileDetailScreen(fileId: String, onClose: () -> Unit, modifier: Modifier = M
         val file = current?.file
         when {
             current == null -> BackHandler(onBack = onClose) // still loading
-            file == null -> LaunchedEffect(fileId) { onClose() } // deleted or never existed
+            file == null -> LaunchedEffect(shownId) { onClose() } // deleted or never existed
             // A file with its own lock asks for the passcode again before it is shown.
             else -> ItemLockGate(locked = file.isLocked, itemKey = itemLockKey("FILE", file.id), title = file.displayName) {
-                DetailContent(file = file, viewModel = viewModel, onClose = onClose)
+                FilePage(file = file, viewModel = viewModel, onShown = { shownId = it }, onClose = onClose)
             }
         }
     }
 }
 
 @Composable
-private fun DetailContent(file: FileEntity, viewModel: FilesViewModel, onClose: () -> Unit) {
+private fun FilePage(file: FileEntity, viewModel: FilesViewModel, onShown: (String) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val preview by rememberPreviewState(file, viewModel::resolveBlob)
-    var showEdit by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val appLockOn by AppContainer.lockManager(context).hasPasscode.collectAsStateWithLifecycle()
-    val pageWidthPx = context.resources.displayMetrics.widthPixels
-    val isMissing = preview is PreviewState.Missing
 
     fun showMessage(text: String) {
         scope.launch {
@@ -117,35 +114,28 @@ private fun DetailContent(file: FileEntity, viewModel: FilesViewModel, onClose: 
         }
     }
 
-    fun external(action: ExternalAction, target: FileEntity = file) {
-        scope.launch { launchExternal(context, viewModel, target, action) { showMessage(it) } }
+    fun external(action: ExternalAction) {
+        scope.launch { launchExternal(context, viewModel, file, action) { showMessage(it) } }
     }
 
-    val tagsViewModel: TagsViewModel = viewModel(factory = TagsViewModel.factory(context.applicationContext))
-    val allTags by tagsViewModel.tags.collectAsStateWithLifecycle()
-    val fileTags by remember(file.id) { tagsViewModel.itemTags(TagTarget.FILE, file.id) }.collectAsStateWithLifecycle(emptyList())
-    var pickingTags by remember { mutableStateOf(false) }
-    // The full-screen viewer (images, PDF, text). Saved so rotation keeps it open.
-    var viewerOpen by rememberSaveable(file.id) { mutableStateOf(false) }
     val kind = previewKind(file.mimeType, file.displayName)
     val category = fileCategory(file.mimeType, file.displayName)
-    val playable = category == FileCategory.AUDIO || category == FileCategory.VIDEO
+    val isZip = file.mimeType in ZipTypes || extensionOf(file.displayName) == "zip"
+    var showDetails by rememberSaveable { mutableStateOf(false) }
+    // Sound and video start by themselves when the file is opened, not when coming back from the details.
+    var openedBefore by rememberSaveable { mutableStateOf(false) }
     // Drawing on an image: the decoded photo while the editor is open.
     var markupPhoto by remember(file.id) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    val canMarkUp = kind == PreviewKind.IMAGE && preview is PreviewState.Image
     fun startMarkup() {
         scope.launch {
-            val decoded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val decoded = withContext(Dispatchers.IO) {
                 viewModel.resolveBlob(file)?.let { decodeImageForViewer(it, 2400) }
             }
             if (decoded == null) showMessage("This image couldn't be opened for drawing")
             else markupPhoto = decoded.bitmap.asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, false)
         }
     }
-    val fileText by remember(file.id) { viewModel.observeText(file.id) }.collectAsStateWithLifecycle(null)
-    val isZip = file.mimeType in ZipTypes || extensionOf(file.displayName) == "zip"
     var tool by remember(file.id) { mutableStateOf<OpenTool?>(null) }
-    var pickingExpiry by remember { mutableStateOf(false) }
     LaunchedEffect(viewModel) { viewModel.messages.collect { showMessage(it) } }
     val onToolSaved: (FileEntity) -> Unit = { saved ->
         tool = null
@@ -158,15 +148,6 @@ private fun DetailContent(file: FileEntity, viewModel: FilesViewModel, onClose: 
         OpenTool.ZIP -> ZipContentsDialog(file, viewModel, onUnpack = { tool = null; viewModel.unzip(file, it) }, onDismiss = { tool = null })
         null -> Unit
     }
-    if (pickingExpiry) {
-        ExpiryPicker(file.expiresAt, onPicked = { viewModel.setExpiresAt(file, it); pickingExpiry = false }, onDismiss = { pickingExpiry = false })
-    }
-    var playing by rememberSaveable(file.id) { mutableStateOf(false) }
-    if (playing && playable && !isMissing) {
-        MediaPlayerScreen(file, audioOnly = category == FileCategory.AUDIO, resolveBlob = viewModel::resolveBlob, onClose = { playing = false })
-        return
-    }
-
     markupPhoto?.let { photo ->
         com.zero7goat.taz.features.notes.presentation.PhotoMarkupDialog(
             photo = photo,
@@ -178,182 +159,134 @@ private fun DetailContent(file: FileEntity, viewModel: FilesViewModel, onClose: 
             onDismiss = { markupPhoto = null }
         )
     }
-    if (viewerOpen && !isMissing && preview !is PreviewState.Failed) {
-        when (kind) {
-            PreviewKind.IMAGE -> {
-                // Swiping moves through the images of the same folder, in name order.
+
+    val share = FileTool("Share", TazIcons.Share) { external(ExternalAction.SHARE) }
+    val details = FileTool("Details", TazIcons.Info) { showDetails = true }
+    val openElsewhere = FileTool("Open in another app", TazIcons.OpenExternal) { external(ExternalAction.OPEN) }
+    val menu: @Composable () -> Unit = {
+        FileMoreMenu(
+            isFavorite = file.isFavorite,
+            lockAvailable = appLockOn,
+            isLocked = file.isLocked,
+            canShrink = kind == PreviewKind.IMAGE && file.sizeBytes > 300_000,
+            onToggleFavorite = { viewModel.toggleFavorite(file) },
+            onRename = { renaming = true },
+            onOpenExternal = { external(ExternalAction.OPEN) },
+            onShrink = { viewModel.makeSmaller(listOf(file)) },
+            onToggleLock = {
+                viewModel.setLocked(file.id, !file.isLocked)
+                showMessage(if (file.isLocked) "Extra lock removed" else "TAZ will ask for your passcode before opening this file")
+            },
+            onDelete = { confirmDelete = true }
+        )
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        when {
+            showDetails -> FileDetailsPage(file, viewModel, onBack = { showDetails = false }, showMessage = ::showMessage)
+
+            kind == PreviewKind.IMAGE -> {
+                // Swiping moves through the photos of the same folder, in name order. A photo with its
+                // own lock is only ever shown on its own, after its passcode.
                 val allFiles by remember { viewModel.observeAllFiles() }.collectAsStateWithLifecycle(listOf(file))
                 val images = remember(allFiles, file) {
-                    allFiles.filter {
-                        it.folderId == file.folderId && previewKind(it.mimeType, it.displayName) == PreviewKind.IMAGE
-                    }.sortedBy { it.displayName.lowercase() }.ifEmpty { listOf(file) }
+                    if (file.isLocked) listOf(file)
+                    else allFiles.filter {
+                        it.folderId == file.folderId && !it.isLocked && previewKind(it.mimeType, it.displayName) == PreviewKind.IMAGE
+                    }.sortedBy { it.displayName.lowercase() }
                 }
                 ImageViewer(
                     images = if (images.any { it.id == file.id }) images else listOf(file),
                     startId = file.id,
                     resolveBlob = viewModel::resolveBlob,
-                    onClose = { viewerOpen = false },
-                    onShare = { external(ExternalAction.SHARE, it) },
-                    onOpen = { external(ExternalAction.OPEN, it) }
+                    onClose = onClose,
+                    onShown = { onShown(it.id) },
+                    tools = listOf(
+                        share,
+                        FileTool("Draw", TazIcons.Pen) { startMarkup() },
+                        FileTool("Crop or hide", TazIcons.Crop) { tool = OpenTool.EDIT_IMAGE },
+                        details
+                    ),
+                    menu = menu
                 )
-                return
             }
-            PreviewKind.PDF -> {
-                val document = (preview as? PreviewState.Pdf)?.document
-                if (document != null) {
-                    PdfViewer(
-                        file = file,
-                        document = document,
-                        onClose = { viewerOpen = false },
-                        onShare = { external(ExternalAction.SHARE) },
-                        onOpen = { external(ExternalAction.OPEN) }
+
+            kind == PreviewKind.PDF -> {
+                val pdf by rememberPdfState(file, viewModel::resolveBlob)
+                when (val state = pdf) {
+                    PdfState.Loading -> {
+                        BackHandler(onBack = onClose)
+                        Column(Modifier.fillMaxSize()) {
+                            ViewerBar(file.displayName, null, onClose, MaterialTheme.colorScheme.surface, menu)
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        }
+                    }
+                    PdfState.Missing -> PlainFilePage(file, TazIcons.File, MISSING, null, onClose, listOf(details), menu)
+                    PdfState.Failed -> PlainFilePage(
+                        file, TazIcons.File, "TAZ couldn't show this PDF. It may be damaged or protected with a password.",
+                        openElsewhere, onClose, listOf(share, details), menu
                     )
-                    return
+                    is PdfState.Ready -> PdfViewer(
+                        file = file,
+                        document = state.document,
+                        onClose = onClose,
+                        tools = listOf(
+                            share,
+                            FileTool("Sign", TazIcons.Pen) { tool = OpenTool.SIGN },
+                            FileTool("Pages", TazIcons.Rows) { tool = OpenTool.PAGES },
+                            details
+                        ),
+                        menu = menu
+                    )
                 }
             }
-            PreviewKind.TEXT -> {
-                TextViewer(
+
+            kind == PreviewKind.TEXT -> TextViewer(
+                file = file,
+                resolveBlob = viewModel::resolveBlob,
+                onClose = onClose,
+                tools = listOf(share, details),
+                menu = menu
+            )
+
+            category == FileCategory.AUDIO || category == FileCategory.VIDEO -> {
+                val autoPlay = remember { !openedBefore }
+                LaunchedEffect(Unit) { openedBefore = true }
+                MediaPlayerScreen(
                     file = file,
+                    audioOnly = category == FileCategory.AUDIO,
                     resolveBlob = viewModel::resolveBlob,
-                    onClose = { viewerOpen = false },
-                    onShare = { external(ExternalAction.SHARE) },
-                    onOpen = { external(ExternalAction.OPEN) }
-                )
-                return
-            }
-            PreviewKind.NONE -> Unit
-        }
-    }
-
-    BackHandler(onBack = onClose)
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BarButton(TazIcons.ArrowBack, "Back", onClose)
-                Spacer(Modifier.weight(1f))
-                BarButton(
-                    icon = if (file.isFavorite) TazIcons.StarFilled else TazIcons.Star,
-                    description = if (file.isFavorite) "Remove from favorites" else "Add to favorites",
-                    onClick = { viewModel.toggleFavorite(file) }
-                )
-                IconButton(onClick = { external(ExternalAction.SHARE) }, enabled = !isMissing) {
-                    Icon(TazIcons.Share, contentDescription = "Share")
-                }
-                FileMoreMenu(
-                    canOpen = !isMissing,
-                    lockAvailable = appLockOn,
-                    isLocked = file.isLocked,
-                    canShrink = kind == PreviewKind.IMAGE && !isMissing && file.sizeBytes > 300_000,
-                    onOpenExternal = { external(ExternalAction.OPEN) },
-                    onShrink = { viewModel.makeSmaller(listOf(file)) },
-                    onToggleLock = {
-                        viewModel.setLocked(file.id, !file.isLocked)
-                        showMessage(if (file.isLocked) "Extra lock removed" else "TAZ will ask for your passcode before opening this file")
-                    },
-                    onDelete = { confirmDelete = true }
+                    onClose = onClose,
+                    autoPlay = autoPlay,
+                    tools = listOf(share, details),
+                    menu = menu
                 )
             }
 
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f),
-                contentPadding = PaddingValues(start = PageSpacing.edge, end = PageSpacing.edge, bottom = 32.dp)
-            ) {
-                item(key = "header") {
-                    Column(modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 16.dp)) {
-                        Text(
-                            text = file.displayName,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold)
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "${extensionOf(file.displayName).uppercase().ifEmpty { "FILE" }}  \u00B7  ${formatFileSize(file.sizeBytes)}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                }
-                previewItems(preview, file.displayName, pageWidthPx, onOpenViewer = { viewerOpen = true })
-                val tools = buildList {
-                    if (canMarkUp) {
-                        add(FileTool("Draw on it", TazIcons.Pen) { startMarkup() })
-                        add(FileTool("Crop or hide", TazIcons.Crop) { tool = OpenTool.EDIT_IMAGE })
-                    }
-                    if (kind == PreviewKind.PDF && preview is PreviewState.Pdf) {
-                        add(FileTool("Sign", TazIcons.Pen) { tool = OpenTool.SIGN })
-                        add(FileTool("Pages", TazIcons.Rows) { tool = OpenTool.PAGES })
-                    }
-                    if (playable && !isMissing) add(FileTool(if (category == FileCategory.AUDIO) "Play" else "Play video", TazIcons.Play) { playing = true })
-                    if (isZip && !isMissing) add(FileTool("Look inside", TazIcons.Archive) { tool = OpenTool.ZIP })
-                }
-                if (tools.isNotEmpty()) {
-                    item(key = "tools") { FileToolRow(tools) }
-                    if (tools.size > 1) item(key = "tip") {
-                        com.zero7goat.taz.core.ui.OneTimeTip(
-                            "file_tools", "These tools fit this kind of file. They save a new copy and leave the original alone.",
-                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                        )
-                    }
-                }
-                fileText?.let { text ->
-                    item(key = "text") {
-                        FileTextSection(text, onCopy = {
-                            com.zero7goat.taz.core.security.ClipboardGuard.copySensitive(context, text)
-                            showMessage("Text copied")
-                        })
-                    }
-                }
-                item(key = "tags") {
-                    CardPanel(Modifier.padding(top = 16.dp)) {
-                        TagsSection(
-                        tags = fileTags,
-                        editable = true,
-                        onEdit = { pickingTags = true },
-                        onRemove = { tagsViewModel.removeTag(TagTarget.FILE, file.id, it.id) },
-                        )
-                    }
-                }
-                item(key = "details") {
-                    DetailsSection(file = file, onEdit = { showEdit = true }, onSetExpiry = { pickingExpiry = true })
-                }
-            }
+            isZip -> PlainFilePage(
+                file, TazIcons.Archive, "A ZIP holds other files. Look inside to see them and unpack what you need.",
+                FileTool("Look inside", TazIcons.Archive) { tool = OpenTool.ZIP }, onClose, listOf(share, details), menu
+            )
+
+            else -> PlainFilePage(
+                file, fileIconFor(file.mimeType, file.displayName), "TAZ keeps this kind of file safe but can't show it here.",
+                openElsewhere, onClose, listOf(share, details), menu
+            )
         }
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .systemBarsPadding()
+                .padding(bottom = if (showDetails) 0.dp else 72.dp)
         )
     }
 
-    if (pickingTags) {
-        TagPickerSheet(
-            allTags = allTags,
-            initiallySelected = fileTags.mapTo(HashSet()) { it.id },
-            onCreate = { tagsViewModel.createOrGet(it) },
-            onDone = { ids ->
-                tagsViewModel.setItemTags(TagTarget.FILE, file.id, ids)
-                pickingTags = false
-            },
-            onDismiss = { pickingTags = false }
-        )
-    }
-
-    if (showEdit) {
-        EditFileDetailsDialog(
+    if (renaming) {
+        RenameFileDialog(
             file = file,
-            onSave = { name, keywords, description ->
-                viewModel.updateDetails(file, name, keywords, description)
-                showEdit = false
-            },
-            onDismiss = { showEdit = false }
+            onRename = { name -> renaming = false; viewModel.rename(file, name) },
+            onDismiss = { renaming = false }
         )
     }
 
@@ -375,6 +308,93 @@ private fun DetailContent(file: FileEntity, viewModel: FilesViewModel, onClose: 
                 }) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+private const val MISSING = "The stored copy of this file is missing, so it can't be shown, opened or shared. You can delete the entry."
+
+/** Everything about a file that isn't the file: its name, tags, the words in it, dates and description. */
+@Composable
+private fun FileDetailsPage(file: FileEntity, viewModel: FilesViewModel, onBack: () -> Unit, showMessage: (String) -> Unit) {
+    BackHandler(onBack = onBack)
+    val context = LocalContext.current
+    val tagsViewModel: TagsViewModel = viewModel(factory = TagsViewModel.factory(context.applicationContext))
+    val allTags by tagsViewModel.tags.collectAsStateWithLifecycle()
+    val fileTags by remember(file.id) { tagsViewModel.itemTags(TagTarget.FILE, file.id) }.collectAsStateWithLifecycle(emptyList())
+    val fileText by remember(file.id) { viewModel.observeText(file.id) }.collectAsStateWithLifecycle(null)
+    var pickingTags by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var pickingExpiry by remember { mutableStateOf(false) }
+
+    Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
+        com.zero7goat.taz.core.ui.SubPageBar(title = "Details", onBack = onBack)
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(start = PageSpacing.edge, end = PageSpacing.edge, bottom = 32.dp)
+        ) {
+            item(key = "header") {
+                Column(modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp)) {
+                    Text(
+                        text = file.displayName,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "${extensionOf(file.displayName).uppercase().ifEmpty { "FILE" }}  ·  ${formatFileSize(file.sizeBytes)}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+            item(key = "tags") {
+                CardPanel(Modifier.padding(top = 16.dp)) {
+                    TagsSection(
+                        tags = fileTags,
+                        editable = true,
+                        onEdit = { pickingTags = true },
+                        onRemove = { tagsViewModel.removeTag(TagTarget.FILE, file.id, it.id) }
+                    )
+                }
+            }
+            item(key = "details") {
+                DetailsSection(file = file, onEdit = { editing = true }, onSetExpiry = { pickingExpiry = true })
+            }
+            fileText?.let { text ->
+                item(key = "text") {
+                    FileTextSection(text, onCopy = {
+                        com.zero7goat.taz.core.security.ClipboardGuard.copySensitive(context, text)
+                        showMessage("Text copied")
+                    })
+                }
+            }
+        }
+    }
+
+    if (pickingExpiry) {
+        ExpiryPicker(file.expiresAt, onPicked = { viewModel.setExpiresAt(file, it); pickingExpiry = false }, onDismiss = { pickingExpiry = false })
+    }
+    if (pickingTags) {
+        TagPickerSheet(
+            allTags = allTags,
+            initiallySelected = fileTags.mapTo(HashSet()) { it.id },
+            onCreate = { tagsViewModel.createOrGet(it) },
+            onDone = { ids ->
+                tagsViewModel.setItemTags(TagTarget.FILE, file.id, ids)
+                pickingTags = false
+            },
+            onDismiss = { pickingTags = false }
+        )
+    }
+    if (editing) {
+        EditFileDetailsDialog(
+            file = file,
+            onSave = { name, keywords, description ->
+                viewModel.updateDetails(file, name, keywords, description)
+                editing = false
+            },
+            onDismiss = { editing = false }
         )
     }
 }
@@ -410,13 +430,6 @@ internal fun DetailRow(label: String, value: String, color: androidx.compose.ui.
     Row(modifier = modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Text(label, Modifier.width(112.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         Text(value, Modifier.weight(1f), color = color, style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-@Composable
-private fun BarButton(icon: ImageVector, description: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
-        AnimatedIcon(icon = icon, contentDescription = description)
     }
 }
 

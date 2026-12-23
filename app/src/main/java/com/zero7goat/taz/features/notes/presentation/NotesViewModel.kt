@@ -297,6 +297,10 @@ class NotesViewModel(
         viewModelScope.launch { batch { targets.forEach { repository.setFavorite(it, isFavorite) } } }
     }
 
+    fun rename(id: String, title: String) {
+        viewModelScope.launch { repository.rename(id, title) }
+    }
+
     fun setPinned(ids: Collection<String>, isPinned: Boolean) {
         val targets = ids.toList()
         viewModelScope.launch { batch { targets.forEach { repository.setPinned(it, isPinned) } } }

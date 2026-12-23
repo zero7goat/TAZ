@@ -6,38 +6,13 @@ import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
 import android.media.ExifInterface
 import android.os.ParcelFileDescriptor
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
-import androidx.compose.ui.draw.clip
-import com.zero7goat.taz.core.ui.AppFonts
-import com.zero7goat.taz.core.ui.TazIcons
-import androidx.compose.ui.unit.dp
 import com.zero7goat.taz.features.files.data.FileEntity
-import com.zero7goat.taz.features.files.domain.PreviewKind
-import com.zero7goat.taz.features.files.domain.previewKind
 import java.io.File
-import java.io.FileInputStream
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,67 +21,48 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The state of the inline preview of one file. */
-sealed interface PreviewState {
-    data object Loading : PreviewState
-
-    /** This type has no inline preview; the screen offers details and Open instead. */
-    data object None : PreviewState
+/** A PDF being opened for the viewer. */
+sealed interface PdfState {
+    data object Loading : PdfState
 
     /** The stored copy is missing, or its recorded path is not a safe one. */
-    data object Missing : PreviewState
+    data object Missing : PdfState
 
-    /** A previewable type that could not be read (corrupt, protected, too large to decode). */
-    data object Failed : PreviewState
+    /** It could not be read: damaged, or protected with a password. */
+    data object Failed : PdfState
 
-    data class Image(val bitmap: ImageBitmap) : PreviewState
-    data class TextContent(val lines: List<String>, val isTruncated: Boolean) : PreviewState
-    data class Pdf(val document: PdfPreviewDocument) : PreviewState
+    data class Ready(val document: PdfPreviewDocument) : PdfState
 }
 
 private const val MAX_IMAGE_DIMENSION = 2048
-private const val MAX_TEXT_BYTES = 128 * 1024
-private const val MAX_TEXT_LINES = 4000
 
-/** Loads the preview on a background thread and releases PDF resources when it leaves the screen. */
+/** Opens a PDF on a background thread and releases it when it leaves the screen. */
 @Composable
-fun rememberPreviewState(file: FileEntity, resolveBlob: (FileEntity) -> File?): State<PreviewState> =
-    produceState<PreviewState>(
-        PreviewState.Loading,
-        file.id, file.storedPath, file.mimeType, file.displayName
-    ) {
-        val kind = previewKind(file.mimeType, file.displayName)
-        val loaded = withContext(Dispatchers.IO) { loadPreview(resolveBlob(file), kind) }
+fun rememberPdfState(file: FileEntity, resolveBlob: (FileEntity) -> File?): State<PdfState> =
+    produceState<PdfState>(PdfState.Loading, file.id, file.storedPath) {
+        val loaded = withContext(Dispatchers.IO) { loadPdf(resolveBlob(file)) }
         value = loaded
         awaitDispose {
-            if (loaded is PreviewState.Pdf) {
+            if (loaded is PdfState.Ready) {
                 CoroutineScope(Dispatchers.IO).launch { loaded.document.close() }
             }
         }
     }
 
-private suspend fun loadPreview(blob: File?, kind: PreviewKind): PreviewState {
-    if (blob == null || !blob.isFile) return PreviewState.Missing
-    return when (kind) {
-        PreviewKind.NONE -> PreviewState.None
-        PreviewKind.IMAGE -> decodeImage(blob)?.let { PreviewState.Image(it.asImageBitmap()) } ?: PreviewState.Failed
-        PreviewKind.TEXT -> readText(blob)
-        PreviewKind.PDF -> {
-            val document = PdfPreviewDocument.open(blob)
-            if (document == null || document.pageCount == 0) {
-                document?.close()
-                PreviewState.Failed
-            } else {
-                try {
-                    currentCoroutineContext().ensureActive()
-                } catch (e: CancellationException) {
-                    document.close()
-                    throw e
-                }
-                PreviewState.Pdf(document)
-            }
-        }
+private suspend fun loadPdf(blob: File?): PdfState {
+    if (blob == null || !blob.isFile) return PdfState.Missing
+    val document = PdfPreviewDocument.open(blob)
+    if (document == null || document.pageCount == 0) {
+        document?.close()
+        return PdfState.Failed
     }
+    try {
+        currentCoroutineContext().ensureActive()
+    } catch (e: CancellationException) {
+        document.close()
+        throw e
+    }
+    return PdfState.Ready(document)
 }
 
 /** A decoded image and the size of the original file in pixels (after EXIF rotation). */
@@ -174,29 +130,6 @@ private fun exifRotation(file: File): Int =
         }
     } catch (e: Exception) {
         0
-    }
-
-/** Reads at most the first 128 KB as UTF-8 text, never the whole file. */
-private fun readText(file: File): PreviewState =
-    try {
-        val buffer = ByteArray(MAX_TEXT_BYTES)
-        var read = 0
-        var moreData = false
-        FileInputStream(file).use { input ->
-            while (read < MAX_TEXT_BYTES) {
-                val count = input.read(buffer, read, MAX_TEXT_BYTES - read)
-                if (count < 0) break
-                read += count
-            }
-            moreData = read == MAX_TEXT_BYTES && input.read() >= 0
-        }
-        val allLines = String(buffer, 0, read, Charsets.UTF_8).lines()
-        PreviewState.TextContent(
-            lines = allLines.take(MAX_TEXT_LINES),
-            isTruncated = moreData || allLines.size > MAX_TEXT_LINES
-        )
-    } catch (e: Exception) {
-        PreviewState.Failed
     }
 
 /**
@@ -296,128 +229,3 @@ class PdfPreviewDocument private constructor(
     }
 }
 
-/** Lines of a text file shown inline on the detail screen; the viewer shows the rest. */
-private const val INLINE_TEXT_LINES = 40
-
-/**
- * Adds the inline preview as items of a LazyColumn: the image, the first page of a PDF, or the first
- * lines of a text file, each with a way into the full-screen viewer ([onOpenViewer]).
- */
-fun LazyListScope.previewItems(preview: PreviewState, fileName: String, pageWidthPx: Int, onOpenViewer: () -> Unit) {
-    when (preview) {
-        PreviewState.Loading -> item(key = "preview-loading") {
-            Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-        }
-
-        PreviewState.None -> item(key = "preview-none") {
-            PreviewNotice("There is no preview for this type of file. Use Open to view it in another app.")
-        }
-
-        PreviewState.Missing -> item(key = "preview-missing") {
-            PreviewNotice("The stored copy of this file is missing, so it can't be previewed, opened or shared. You can delete the entry.")
-        }
-
-        PreviewState.Failed -> item(key = "preview-failed") {
-            PreviewNotice("This file couldn't be previewed. It may be damaged, protected or too large. Try Open.")
-        }
-
-        is PreviewState.Image -> {
-            item(key = "preview-image") {
-                Image(
-                    bitmap = preview.bitmap,
-                    contentDescription = fileName,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClickLabel = "View full screen", onClick = onOpenViewer),
-                    contentScale = ContentScale.Fit
-                )
-            }
-            item(key = "preview-open") {
-                ViewerHint(TazIcons.ZoomIn, "View full screen and zoom", onOpenViewer, Modifier.padding(top = 12.dp))
-            }
-        }
-
-        is PreviewState.TextContent -> {
-            item(key = "preview-text") {
-                Surface(
-                    onClick = onOpenViewer,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        preview.lines.take(INLINE_TEXT_LINES).forEach { line ->
-                            Text(
-                                text = line.ifEmpty { " " },
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppFonts.monospace)
-                            )
-                        }
-                    }
-                }
-            }
-            item(key = "preview-open") {
-                ViewerHint(
-                    TazIcons.TextLines,
-                    if (preview.lines.size > INLINE_TEXT_LINES || preview.isTruncated) "View the whole file" else "Open in text viewer",
-                    onOpenViewer,
-                    Modifier.padding(top = 12.dp)
-                )
-            }
-        }
-
-        is PreviewState.Pdf -> {
-            item(key = "page-0") {
-                Box(modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Open PDF viewer", onClick = onOpenViewer)) {
-                    PdfPage(preview.document, 0, pageWidthPx)
-                }
-            }
-            item(key = "preview-open") {
-                val pages = preview.document.pageCount
-                ViewerHint(
-                    TazIcons.Page,
-                    if (pages == 1) "Open PDF viewer · 1 page" else "Open PDF viewer · $pages pages",
-                    onOpenViewer,
-                    Modifier.padding(top = 4.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PreviewNotice(text: String) {
-    Text(
-        text = text,
-        modifier = Modifier.padding(vertical = 12.dp),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium
-    )
-}
-
-@Composable
-private fun PdfPage(document: PdfPreviewDocument, index: Int, widthPx: Int) {
-    val page by produceState<ImageBitmap?>(null, document, index) {
-        value = document.renderPage(index, widthPx)?.asImageBitmap()
-    }
-    val bitmap = page
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap,
-            contentDescription = "Page ${index + 1}",
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp),
-            contentScale = ContentScale.FillWidth
-        )
-    } else {
-        Box(Modifier.fillMaxWidth().height(360.dp), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
-    }
-}

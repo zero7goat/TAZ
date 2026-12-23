@@ -144,6 +144,7 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier, onO
     var selection by rememberSelection()
     var moving by remember { mutableStateOf<Set<String>?>(null) }
     var tagging by remember { mutableStateOf<Set<String>?>(null) }
+    var renaming by remember { mutableStateOf<NoteEntity?>(null) }
     var folderDialog by remember { mutableStateOf<FolderDialog?>(null) }
     val folderLock = rememberFolderLockActions(state.allFolders) { folder, locked -> viewModel.setFolderLocked(folder, locked) }
     var folderLook by remember { mutableStateOf<com.zero7goat.taz.core.database.FolderEntity?>(null) }
@@ -327,7 +328,8 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier, onO
         SelectionBottomBar(
             visible = selecting,
             modifier = Modifier.align(Alignment.BottomCenter),
-            actions = listOf(
+            actions = listOfNotNull(
+                selectedNotes.singleOrNull()?.let { note -> BarAction("Rename", TazIcons.Edit) { renaming = note } },
                 BarAction("Move", TazIcons.FolderMove) { moving = selection },
                 if (selectedNotes.all { it.isPinned }) {
                     BarAction("Unpin", TazIcons.Pin) { viewModel.setPinned(selection, false) }
@@ -394,6 +396,18 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier, onO
             },
             onCreateFolder = viewModel::createFolderNow,
             onDismiss = { moving = null }
+        )
+    }
+
+    renaming?.let { note ->
+        com.zero7goat.taz.core.ui.FolderNameDialog(
+            title = "Rename note",
+            initialName = note.title,
+            confirmLabel = "Rename",
+            fieldLabel = "Title",
+            allowEmpty = true,
+            onConfirm = { viewModel.rename(note.id, it); renaming = null; selection = emptySet() },
+            onDismiss = { renaming = null }
         )
     }
 

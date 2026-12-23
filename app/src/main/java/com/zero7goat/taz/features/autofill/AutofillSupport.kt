@@ -132,6 +132,19 @@ object AutofillDatasets {
             setViewVisibility(R.id.autofill_subtitle, if (subtitle.isEmpty()) View.GONE else View.VISIBLE)
         }
 
+    /** One code in one box, or a digit in each when the page has a box per digit. */
+    private fun setCode(builder: Dataset.Builder, otpIds: List<AutofillId>, code: String) {
+        if (otpIds.size == code.length) otpIds.forEachIndexed { i, id -> builder.setValue(id, AutofillValue.forText(code[i].toString())) }
+        else otpIds.firstOrNull()?.let { builder.setValue(it, AutofillValue.forText(code)) }
+    }
+
+    /** The new password, in every box that asks for it. */
+    fun newPassword(context: Context, ids: List<AutofillId>, password: String): Dataset {
+        val builder = Dataset.Builder(presentation(context, "Strong password", ""))
+        ids.forEach { builder.setValue(it, AutofillValue.forText(password)) }
+        return builder.build()
+    }
+
     /**
      * A suggestion whose values are only produced after TAZ's picker (and lock) has run.
      * [inlineSpec] adds a keyboard-strip chip on Android 11+ when the keyboard asked for one.
@@ -148,7 +161,11 @@ object AutofillDatasets {
         badge: Bitmap? = null
     ): Dataset {
         val builder = Dataset.Builder(presentation(context, title, subtitle, badge))
-        val ids = if (mode == PickMode.CODE) form.otpIds else form.fillableIds
+        val ids = when (mode) {
+            PickMode.CODE -> form.otpIds
+            PickMode.NEW -> form.newPasswordIds
+            PickMode.LOGIN -> form.fillableIds
+        }
         ids.forEach { builder.setValue(it, null) }
         if (inlineSpec != null && Build.VERSION.SDK_INT >= 30) {
             inline(context, inlineSpec, title, subtitle, badge)?.let { builder.setInlinePresentation(it) }
@@ -169,7 +186,7 @@ object AutofillDatasets {
         usernameIds.forEach { builder.setValue(it, AutofillValue.forText(detail.username)) }
         passwordIds.forEach { builder.setValue(it, AutofillValue.forText(detail.password)) }
         val code = currentCode(detail)
-        if (code != null) otpIds.forEach { builder.setValue(it, AutofillValue.forText(code)) }
+        if (code != null) setCode(builder, otpIds, code)
         return builder.build()
     }
 
@@ -178,7 +195,7 @@ object AutofillDatasets {
         val code = currentCode(detail) ?: return null
         if (otpIds.isEmpty()) return null
         val builder = Dataset.Builder(presentation(context, "Two-factor code", detail.serviceName))
-        otpIds.forEach { builder.setValue(it, AutofillValue.forText(code)) }
+        setCode(builder, otpIds, code)
         return builder.build()
     }
 
@@ -205,6 +222,7 @@ object AutofillDatasets {
         val intent = Intent(context, AutofillPickerActivity::class.java).apply {
             putParcelableArrayListExtra(AutofillPickerActivity.EXTRA_USERNAME_IDS, ArrayList(form.usernameIds))
             putParcelableArrayListExtra(AutofillPickerActivity.EXTRA_PASSWORD_IDS, ArrayList(form.passwordIds))
+            putParcelableArrayListExtra(AutofillPickerActivity.EXTRA_NEW_IDS, ArrayList(form.newPasswordIds))
             putParcelableArrayListExtra(AutofillPickerActivity.EXTRA_OTP_IDS, ArrayList(form.otpIds))
             putExtra(AutofillPickerActivity.EXTRA_WEB_DOMAIN, form.webDomain)
             putExtra(AutofillPickerActivity.EXTRA_PACKAGE, form.packageName)
@@ -218,25 +236,29 @@ object AutofillDatasets {
     }
 }
 
-/** What the picker hands back: a whole login, or just the two-factor code of one. */
-enum class PickMode { LOGIN, CODE }
+/** What the picker hands back: a whole login, just the two-factor code of one, or a new strong password. */
+enum class PickMode { LOGIN, CODE, NEW }
 
 enum class SaveOutcome { CREATED, UPDATED, UNCHANGED }
 
 /** Saves a login that the user just typed into another app, after Android asked "Save to TAZ?". */
 class AutofillSaver(private val vault: AutofillVault) {
 
-    suspend fun save(webDomain: String?, packageName: String, username: String, password: String): SaveOutcome {
-        val existing = vault.matches(vault.all(), webDomain, packageName)
-            .firstOrNull { it.username.equals(username.trim(), ignoreCase = true) }
-            ?.let { vault.detail(it.id) }
+    /** [asNew]: always a login of its own, for an account being made without a username yet. */
+    suspend fun save(webDomain: String?, packageName: String, username: String, password: String, asNew: Boolean = false): SaveOutcome {
+        val here = if (asNew) emptyList() else vault.matches(vault.all(), webDomain, packageName)
+        // A strong password made before the username was typed: this is the same account.
+        val unnamed = if (username.isBlank()) null
+            else here.filter { it.username.isEmpty() && !it.isLocked }.firstNotNullOfOrNull { e -> vault.detail(e.id)?.takeIf { it.password == password } }
+        val existing = here.firstOrNull { it.username.equals(username.trim(), ignoreCase = true) && !(it.isLocked && it.username.isEmpty()) }
+            ?.let { vault.detail(it.id) } ?: unnamed
         if (existing != null) {
-            if (existing.password == password) return SaveOutcome.UNCHANGED
+            if (existing.password == password && existing !== unnamed) return SaveOutcome.UNCHANGED
             // The old password goes into the login's password history (see CredentialRepository.save).
             vault.repository.save(
                 CredentialInput(
                     id = existing.id, folderId = existing.folderId, serviceName = existing.serviceName,
-                    username = existing.username, password = password, websiteUrl = existing.websiteUrl,
+                    username = existing.username.ifEmpty { username.trim() }, password = password, websiteUrl = existing.websiteUrl,
                     notes = existing.notes, isFavorite = existing.isFavorite, createdAt = existing.createdAt,
                     category = existing.category,
                     fields = existing.fields
@@ -249,7 +271,7 @@ class AutofillSaver(private val vault: AutofillVault) {
             CredentialInput(
                 id = id,
                 folderId = null,
-                serviceName = webDomain?.takeIf { it.isNotBlank() } ?: AutofillMatcher.nameForPackage(packageName),
+                serviceName = webDomain?.takeIf { it.isNotBlank() }?.let(AutofillMatcher::nameForSite) ?: AutofillMatcher.nameForPackage(packageName),
                 username = username.trim(),
                 password = password,
                 websiteUrl = webDomain?.takeIf { it.isNotBlank() }?.let { "https://$it" }.orEmpty(),

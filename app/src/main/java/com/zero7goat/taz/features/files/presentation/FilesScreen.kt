@@ -177,6 +177,7 @@ fun FilesScreen(
             onDismiss = { joining = null }
         )
     }
+    var renaming by remember { mutableStateOf<FileEntity?>(null) }
     var folderDialog by remember { mutableStateOf<FolderDialog?>(null) }
     val folderLock = rememberFolderLockActions(state.allFolders) { folder, locked -> viewModel.setFolderLocked(folder, locked) }
     var folderLook by remember { mutableStateOf<com.zero7goat.taz.core.database.FolderEntity?>(null) }
@@ -384,6 +385,7 @@ fun FilesScreen(
             visible = selecting,
             modifier = Modifier.align(Alignment.BottomCenter),
             actions = buildList {
+                if (single != null) add(BarAction("Rename", TazIcons.Edit) { renaming = single })
                 add(BarAction("Move", TazIcons.FolderMove) { moving = selection })
                 if (single != null) {
                     add(
@@ -500,6 +502,14 @@ fun FilesScreen(
             },
             onCreateFolder = viewModel::createFolderNow,
             onDismiss = { moving = null }
+        )
+    }
+
+    renaming?.let { file ->
+        RenameFileDialog(
+            file = file,
+            onRename = { name -> viewModel.rename(file, name); renaming = null; selection = emptySet() },
+            onDismiss = { renaming = null }
         )
     }
 

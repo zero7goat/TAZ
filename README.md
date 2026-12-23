@@ -26,6 +26,15 @@ No account. No cloud. No tracking. Everything stays on your phone.
 
 > TAZ is not on the Play Store. You can verify the download with the SHA-256 checksum published in each release.
 
+## New in 2.8
+- **Files open as files**: a tap shows the photo, PDF, text, sound or video itself, full screen. Share, draw, crop, sign and pages are along the bottom, and tags, dates, description and the text inside are in Details
+- **Rename with a long press**: files, notes, logins and folders. A file keeps its ending when you leave it out
+- **Notes formatted as you write**: tappable checkboxes, headings, bold, highlights, quotes and links instead of raw marks. Enter goes on with a list, Enter on an empty item ends it
+- **Voice notes**: pause and go on, see the sound, listen and name it before saving, record from + inside a note and play it there. A recording cut off by the lock is saved in Files
+- **Sound and video**: a new player page with ten seconds back and forward
+- **Autofill**: make and save a strong password when you sign up or change one, sign-ins split over two screens, codes with one box per digit, and logins for one site on a shared host are no longer offered on another
+- **Fixed**: swiping between photos no longer shows a photo that has its own lock
+
 ## New in 2.7
 - **A new look**: every page is redrawn with simple cards, folders as tiles, search and sorting behind two icons, and one + button. Blue is the standard colour; pick another in Settings
 - **Faster**: pages, lists and typing in long notes do less work, and TAZ is prepared for speed when it is installed

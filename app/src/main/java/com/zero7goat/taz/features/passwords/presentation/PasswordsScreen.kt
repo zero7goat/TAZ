@@ -127,6 +127,7 @@ fun PasswordsScreen(
     var selection by rememberSelection()
     var moving by remember { mutableStateOf<Set<String>?>(null) }
     var tagging by remember { mutableStateOf<Set<String>?>(null) }
+    var renaming by remember { mutableStateOf<Pair<String, String>?>(null) }
     var folderDialog by remember { mutableStateOf<FolderDialog?>(null) }
     val folderLock = rememberFolderLockActions(state.allFolders) { folder, locked -> viewModel.setFolderLocked(folder, locked) }
     var folderLook by remember { mutableStateOf<com.zero7goat.taz.core.database.FolderEntity?>(null) }
@@ -352,7 +353,8 @@ fun PasswordsScreen(
         SelectionBottomBar(
             visible = selecting,
             modifier = Modifier.align(Alignment.BottomCenter),
-            actions = listOf(
+            actions = listOfNotNull(
+                selectedItems.singleOrNull()?.let { login -> BarAction("Rename", TazIcons.Edit) { renaming = login.id to login.serviceName } },
                 BarAction("Move", TazIcons.FolderMove) { moving = selection },
                 BarAction("Tags", TazIcons.Tag) { tagging = selection },
                 BarAction("Trash", TazIcons.Trash) { trash(selection) }
@@ -400,6 +402,17 @@ fun PasswordsScreen(
             },
             onCreateFolder = viewModel::createFolderNow,
             onDismiss = { moving = null }
+        )
+    }
+
+    renaming?.let { (id, name) ->
+        com.zero7goat.taz.core.ui.FolderNameDialog(
+            title = "Rename login",
+            initialName = name,
+            confirmLabel = "Rename",
+            fieldLabel = "Name",
+            onConfirm = { viewModel.rename(id, it); renaming = null; selection = emptySet() },
+            onDismiss = { renaming = null }
         )
     }
 

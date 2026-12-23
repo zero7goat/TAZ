@@ -174,6 +174,12 @@ class CredentialRepository(
 
     suspend fun setFavorite(id: String, isFavorite: Boolean) = dao.setFavorite(id, isFavorite)
 
+    /** Changes only the name of a login. Nothing secret is read. */
+    suspend fun rename(id: String, name: String) {
+        val clean = name.trim()
+        if (clean.isNotEmpty()) dao.setName(id, clean, now())
+    }
+
     /** Moves an entry into [folderId], or to the top level when null. */
     suspend fun setFolder(id: String, folderId: String?) = dao.setFolder(id, folderId)
 

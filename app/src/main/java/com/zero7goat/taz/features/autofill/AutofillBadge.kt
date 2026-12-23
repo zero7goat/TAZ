@@ -41,6 +41,12 @@ object AutofillBadge {
         return render(context, fill, content, if (unlocked) TazIcons.Search else TazIcons.Lock, "")
     }
 
+    /** For "Make a strong password". */
+    fun forNewPassword(context: Context): Bitmap {
+        val dark = isDark(context)
+        return render(context, if (dark) 0xFF2A2A2E.toInt() else 0xFFEDEDF0.toInt(), if (dark) 0xFFEDEDF0.toInt() else 0xFF1B1B1F.toInt(), TazIcons.Key, "")
+    }
+
     private fun render(context: Context, fill: Int, content: Int, vector: ImageVector?, letter: String): Bitmap {
         val size = (36 * context.resources.displayMetrics.density).toInt().coerceAtLeast(24)
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)

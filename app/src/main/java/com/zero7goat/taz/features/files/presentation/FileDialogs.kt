@@ -31,7 +31,10 @@ import com.zero7goat.taz.features.files.domain.FileCategory
 import com.zero7goat.taz.features.files.domain.FileSort
 import com.zero7goat.taz.features.files.domain.FilesQuery
 import com.zero7goat.taz.features.files.domain.SizeFilter
+import com.zero7goat.taz.core.ui.FolderNameDialog
+import com.zero7goat.taz.features.files.domain.keepExtension
 import com.zero7goat.taz.features.files.domain.keywordList
+import com.zero7goat.taz.features.files.domain.stemLength
 
 /** Edit a file's name, keywords and description. */
 @Composable
@@ -177,4 +180,19 @@ private fun DialogChipRow(content: @Composable () -> Unit) {
     ) {
         content()
     }
+}
+
+/** Changes only a file's name. The ending (".pdf") is kept when it is left out. */
+@Composable
+fun RenameFileDialog(file: FileEntity, onRename: (String) -> Unit, onDismiss: () -> Unit) {
+    FolderNameDialog(
+        title = "Rename file",
+        initialName = file.displayName,
+        confirmLabel = "Rename",
+        fieldLabel = "File name",
+        // Typing replaces the name and leaves the ending alone.
+        selectUntil = stemLength(file.displayName),
+        onConfirm = { onRename(keepExtension(file.displayName, it)) },
+        onDismiss = onDismiss
+    )
 }

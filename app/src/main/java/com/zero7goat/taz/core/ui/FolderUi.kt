@@ -92,13 +92,16 @@ fun FolderNameDialog(
     onDismiss: () -> Unit,
     location: String? = null,
     fieldLabel: String = "Folder name",
-    error: String? = null
+    error: String? = null,
+    /** How much of [initialName] starts out selected. */
+    selectUntil: Int = initialName.length,
+    allowEmpty: Boolean = false
 ) {
     var value by remember {
-        mutableStateOf(TextFieldValue(initialName, selection = TextRange(0, initialName.length)))
+        mutableStateOf(TextFieldValue(initialName, selection = TextRange(0, selectUntil)))
     }
     val focus = remember { FocusRequester() }
-    val canConfirm = value.text.isNotBlank()
+    val canConfirm = allowEmpty || value.text.isNotBlank()
     LaunchedEffect(Unit) { focus.requestFocus() }
 
     AlertDialog(

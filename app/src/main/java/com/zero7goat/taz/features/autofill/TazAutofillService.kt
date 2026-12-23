@@ -59,10 +59,28 @@ class TazAutofillService : AutofillService() {
         val where = form.webDomain ?: AutofillMatcher.nameForPackage(form.packageName)
         val builder = FillResponse.Builder()
         var index = 0
+        fun strongPassword() {
+            builder.addDataset(
+                AutofillDatasets.locked(
+                    this, form,
+                    title = "Make a strong password",
+                    subtitle = "Saved in TAZ for $where",
+                    credentialId = null,
+                    mode = PickMode.NEW,
+                    inlineSpec = specAt(specs, index++),
+                    badge = AutofillBadge.forNewPassword(this)
+                )
+            )
+        }
+        // Making an account: a new password is the likely wish. Changing one: the saved login comes first.
+        if (form.isSignUp) strongPassword()
         if (unlocked) {
             // Names and usernames only; the password is read once the user picks one.
             val vault = AutofillVault(applicationContext)
-            vault.matches(vault.all(), form.webDomain, form.packageName).take(MAX_SUGGESTIONS).forEach { entry ->
+            val fitting = vault.matches(vault.all(), form.webDomain, form.packageName)
+            // Many sign-ins ask for the username first and the password on the next screen: the login just used goes on top.
+            val justUsed = RecentFills.recent(form.webDomain, form.packageName)
+            fitting.sortedByDescending { it.id == justUsed }.take(MAX_SUGGESTIONS).forEach { entry ->
                 builder.addDataset(
                     AutofillDatasets.locked(
                         this, form, entry.serviceName,
@@ -78,6 +96,7 @@ class TazAutofillService : AutofillService() {
                 )
             }
         }
+        if (form.newPasswordIds.isNotEmpty() && !form.isSignUp) strongPassword()
         builder.addDataset(
             AutofillDatasets.locked(
                 this, form,
@@ -88,11 +107,19 @@ class TazAutofillService : AutofillService() {
                 badge = AutofillBadge.forTaz(this, unlocked)
             )
         )
-        if (form.passwordIds.isNotEmpty()) {
+        if (form.passwordIds.isEmpty() && Build.VERSION.SDK_INT >= 29) {
+            // Only a username here: remember it until the password screen, so both are saved together.
+            builder.setSaveInfo(
+                SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_USERNAME, form.usernameIds.toTypedArray())
+                    .setFlags(SaveInfo.FLAG_DELAY_SAVE)
+                    .build()
+            )
+        } else if (form.passwordIds.isNotEmpty()) {
+            val asked = form.newPasswordIds.ifEmpty { form.passwordIds }
             val type = SaveInfo.SAVE_DATA_TYPE_PASSWORD or
                 (if (form.usernameIds.isNotEmpty()) SaveInfo.SAVE_DATA_TYPE_USERNAME else 0)
             builder.setSaveInfo(
-                SaveInfo.Builder(type, form.passwordIds.toTypedArray())
+                SaveInfo.Builder(type, asked.toTypedArray())
                     .apply { if (form.usernameIds.isNotEmpty()) setOptionalIds(form.usernameIds.toTypedArray()) }
                     // Web pages often stay on screen after signing in; offer to save when the fields go away.
                     .setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE)
@@ -102,9 +129,24 @@ class TazAutofillService : AutofillService() {
         return builder.build()
     }
 
-    /** A "enter your code" screen right after TAZ filled a login here: offer that login's code. */
-    private fun buildCodeResponse(form: ParsedForm, specs: List<InlinePresentationSpec>): FillResponse? {
-        val credentialId = RecentFills.recent(form.webDomain, form.packageName) ?: return null
+    /**
+     * An "enter your code" screen: right after TAZ filled a login here, that login's code. Otherwise,
+     * when TAZ is open and has logins for this place, their codes.
+     */
+    private suspend fun buildCodeResponse(form: ParsedForm, specs: List<InlinePresentationSpec>): FillResponse? {
+        val recent = RecentFills.recent(form.webDomain, form.packageName)
+        val credentialId = if (!AppContainer.lockManager(applicationContext).isUnlockedForAutofill()) {
+            recent ?: return null
+        } else {
+            // Only logins that really have a code.
+            val vault = AutofillVault(applicationContext)
+            val withCode = vault.matches(vault.all(), form.webDomain, form.packageName).map { it.id }
+                .let { ids -> if (recent != null) listOf(recent) + (ids - recent) else ids }
+                .filter { id -> vault.detail(id)?.let(::currentCode) != null }
+            if (withCode.isEmpty()) return null
+            // Several, and none was just used: the picker asks which one.
+            recent?.takeIf { it in withCode } ?: withCode.singleOrNull()
+        }
         return FillResponse.Builder()
             .addDataset(
                 AutofillDatasets.locked(

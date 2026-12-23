@@ -122,8 +122,8 @@ private fun FolderTile(folder: FolderEntity, count: Int, enabled: Boolean, actio
         }
         TazMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             DropdownMenuItem(text = { Text("Open") }, leadingIcon = { Icon(TazIcons.Folder, null) }, onClick = { menuOpen = false; actions.onOpen(folder) })
-            DropdownMenuItem(text = { Text("New subfolder") }, leadingIcon = { Icon(TazIcons.FolderPlus, null) }, onClick = { menuOpen = false; actions.onNewSubfolder(folder) })
             DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(TazIcons.Edit, null) }, onClick = { menuOpen = false; actions.onRename(folder) })
+            DropdownMenuItem(text = { Text("New subfolder") }, leadingIcon = { Icon(TazIcons.FolderPlus, null) }, onClick = { menuOpen = false; actions.onNewSubfolder(folder) })
             DropdownMenuItem(text = { Text("Move") }, leadingIcon = { Icon(TazIcons.FolderMove, null) }, onClick = { menuOpen = false; actions.onMove(folder) })
             if (actions.onChangeLook != null) {
                 DropdownMenuItem(text = { Text("Icon and colour") }, leadingIcon = { Icon(TazIcons.Palette, null) }, onClick = { menuOpen = false; actions.onChangeLook.invoke(folder) })

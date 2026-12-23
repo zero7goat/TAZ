@@ -192,6 +192,16 @@ class NoteRepository(
 
     suspend fun setFavorite(id: String, isFavorite: Boolean) = noteDao.setFavorite(id, isFavorite)
 
+    /** Changes only the title. The text before it is kept as an earlier version, like any other edit. */
+    suspend fun rename(id: String, title: String) {
+        val note = noteDao.getById(id) ?: return
+        val clean = title.trim()
+        if (clean == note.title) return
+        val timestamp = now()
+        noteDao.setTitle(id, clean, timestamp)
+        keepVersion(note, note.copy(title = clean), timestamp)
+    }
+
     suspend fun setPinned(id: String, isPinned: Boolean) = noteDao.setPinned(id, isPinned)
 
     /** Moves a note into [folderId], or to the top level when null. */

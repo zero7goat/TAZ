@@ -55,6 +55,10 @@ import com.zero7goat.taz.features.files.data.FileEntity
 import com.zero7goat.taz.features.files.data.FileRepository
 import com.zero7goat.taz.features.files.data.ImportResult
 import com.zero7goat.taz.features.files.domain.formatFileSize
+import com.zero7goat.taz.features.files.domain.FileCategory
+import com.zero7goat.taz.features.files.domain.fileCategory
+import com.zero7goat.taz.features.files.presentation.clockLabel
+import kotlinx.coroutines.async
 import com.zero7goat.taz.features.files.presentation.fileIconFor
 import kotlinx.coroutines.launch
 
@@ -84,6 +88,14 @@ fun AttachmentsSection(
     var picking by remember { mutableStateOf(false) }
     var unlockFor by remember { mutableStateOf<FileEntity?>(null) }
 
+    // Recordings play right here, one at a time.
+    val playback = com.zero7goat.taz.features.files.presentation.rememberAudioPlayback()
+    val resolve = remember(context) {
+        val app = context.applicationContext
+        val repository = FileRepository(database.fileDao(), VaultFileStore(VaultPaths.root(app)), app, cipher = FileAccess.cipher())
+        repository::resolveBlob
+    }
+
     if (attached.isEmpty() && !canAttach) return
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -103,6 +115,14 @@ fun AttachmentsSection(
             AttachmentRow(
                 file = file,
                 hidden = hidden,
+                playback = playback.takeIf { !hidden && !file.isLocked && fileCategory(file.mimeType, file.displayName) == FileCategory.AUDIO },
+                onPlay = {
+                    if (playback.key == file.id && !playback.failed) playback.toggle()
+                    else scope.launch {
+                        val blob = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { resolve(file) }
+                        if (blob == null) snackbar?.showSnackbar("The stored copy of this recording is missing") else playback.load(file.id, blob)
+                    }
+                },
                 onOpen = { if (hidden) unlockFor = file else onOpenFile(file.id) },
                 onRemove = if (canAttach) {
                     {
@@ -144,7 +164,15 @@ fun AttachmentsSection(
 }
 
 @Composable
-private fun AttachmentRow(file: FileEntity, hidden: Boolean, onOpen: () -> Unit, onRemove: (() -> Unit)?) {
+private fun AttachmentRow(
+    file: FileEntity,
+    hidden: Boolean,
+    onOpen: () -> Unit,
+    onRemove: (() -> Unit)?,
+    /** For a sound that can play in its row. */
+    playback: com.zero7goat.taz.features.files.presentation.AudioPlayback? = null,
+    onPlay: () -> Unit = {}
+) {
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
@@ -155,7 +183,16 @@ private fun AttachmentRow(file: FileEntity, hidden: Boolean, onOpen: () -> Unit,
             .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
+        val current = playback != null && playback.key == file.id
+        if (playback != null) {
+            androidx.compose.material3.FilledIconButton(onClick = onPlay, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    if (current && playback.playing) TazIcons.Pause else TazIcons.Play,
+                    contentDescription = if (current && playback.playing) "Pause" else "Play",
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        } else Box(
             modifier = Modifier.size(36.dp).background(scheme.secondaryContainer, RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center
         ) {
@@ -176,10 +213,22 @@ private fun AttachmentRow(file: FileEntity, hidden: Boolean, onOpen: () -> Unit,
                 color = scheme.onSurface
             )
             Text(
-                if (hidden) "Tap and enter your passcode to open" else formatFileSize(file.sizeBytes),
+                when {
+                    hidden -> "Tap and enter your passcode to open"
+                    current && playback.failed -> "This recording can't be played here"
+                    current && playback.duration > 0 -> clockLabel(playback.position) + " / " + clockLabel(playback.duration)
+                    else -> formatFileSize(file.sizeBytes)
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant
             )
+            if (current && playback.duration > 0) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { playback.position / playback.duration.toFloat() },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, end = 8.dp, bottom = 2.dp),
+                    drawStopIndicator = {}
+                )
+            }
         }
         if (onRemove != null) {
             IconButton(onClick = onRemove) {
@@ -292,3 +341,50 @@ private fun AttachPicker(canRecord: Boolean, alreadyAttached: Set<String>, onPic
         }
     }
 }
+
+/**
+ * Records a voice note for the note [itemId] and attaches it. The recording is kept in Files. It is
+ * saved even when the note is closed straight away.
+ */
+@Composable
+fun rememberVoiceNoteAttacher(itemId: String, onAttached: () -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val snackbar = LocalSnackbar.current
+    val scope = rememberCoroutineScope()
+    var recording by remember { mutableStateOf(false) }
+    val ask = com.zero7goat.taz.features.files.presentation.rememberCapturePermissions(
+        onDenied = { message -> scope.launch { snackbar?.showSnackbar(message) } },
+        onReady = { recording = true }
+    )
+    if (recording) {
+        com.zero7goat.taz.features.files.presentation.VoiceRecorderDialog(
+            onCaptured = { file ->
+                recording = false
+                val app = context.applicationContext
+                val database = TazDatabase.getInstance(app)
+                val repository = FileRepository(database.fileDao(), VaultFileStore(VaultPaths.root(app)), app, cipher = FileAccess.cipher())
+                val saved = savingScope.async {
+                    try {
+                        val result = repository.importUri(Uri.fromFile(file), folderId = null)
+                        if (result is ImportResult.Imported) {
+                            database.attachmentDao().upsert(AttachmentEntity(AttachmentOwner.NOTE.key, itemId, result.file.id, System.currentTimeMillis()))
+                        }
+                        result is ImportResult.Imported
+                    } catch (e: Exception) {
+                        false
+                    } finally {
+                        file.delete()
+                    }
+                }
+                scope.launch {
+                    if (saved.await()) onAttached()
+                    snackbar?.showSnackbar(if (saved.await()) "Voice note attached" else "The recording couldn't be saved")
+                }
+            },
+            onDismiss = { recording = false }
+        )
+    }
+    return { ask(com.zero7goat.taz.features.files.presentation.AddKind.VOICE) }
+}
+
+private val savingScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)

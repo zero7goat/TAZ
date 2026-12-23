@@ -64,6 +64,10 @@ import com.zero7goat.taz.core.ui.LockedAppFrame
 import com.zero7goat.taz.core.ui.ItemLockGate
 import com.zero7goat.taz.core.ui.itemLockKey
 import com.zero7goat.taz.core.ui.TazIcons
+import com.zero7goat.taz.features.passwords.domain.GeneratorOptions
+import com.zero7goat.taz.features.passwords.domain.PasswordGenerator
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import kotlinx.coroutines.launch
 
 /**
@@ -79,6 +83,7 @@ class AutofillPickerActivity : FragmentActivity() {
     private var usernameIds: List<AutofillId> = emptyList()
     private var passwordIds: List<AutofillId> = emptyList()
     private var otpIds: List<AutofillId> = emptyList()
+    private var newIds: List<AutofillId> = emptyList()
     private var webDomain: String? = null
     private var targetPackage: String = ""
     private var mode: PickMode = PickMode.LOGIN
@@ -90,6 +95,7 @@ class AutofillPickerActivity : FragmentActivity() {
         usernameIds = IntentCompat.getParcelableArrayListExtra(intent, EXTRA_USERNAME_IDS, AutofillId::class.java).orEmpty()
         passwordIds = IntentCompat.getParcelableArrayListExtra(intent, EXTRA_PASSWORD_IDS, AutofillId::class.java).orEmpty()
         otpIds = IntentCompat.getParcelableArrayListExtra(intent, EXTRA_OTP_IDS, AutofillId::class.java).orEmpty()
+        newIds = IntentCompat.getParcelableArrayListExtra(intent, EXTRA_NEW_IDS, AutofillId::class.java).orEmpty()
         webDomain = intent.getStringExtra(EXTRA_WEB_DOMAIN)
         mode = PickMode.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_MODE) } ?: PickMode.LOGIN
         val webDomain = webDomain
@@ -101,7 +107,11 @@ class AutofillPickerActivity : FragmentActivity() {
 
         setContent {
             LockedAppFrame {
-                PickerScreen(
+                if (mode == PickMode.NEW) NewPasswordScreen(
+                    where = webDomain ?: AutofillMatcher.nameForPackage(packageName),
+                    onUse = ::finishWithNew,
+                    onClose = ::finish
+                ) else PickerScreen(
                     where = webDomain ?: AutofillMatcher.nameForPackage(packageName),
                     webDomain = webDomain,
                     packageName = packageName,
@@ -294,6 +304,94 @@ class AutofillPickerActivity : FragmentActivity() {
         }
     }
 
+    /** No box on the page wants a password that exists already. */
+    private val isSignUp get() = passwordIds.all { it in newIds }
+
+    /** The username typed on the page so far. Android sends the page along when it opens this. */
+    private fun typedUsername(): String = try {
+        IntentCompat.getParcelableExtra(intent, AutofillManager.EXTRA_ASSIST_STRUCTURE, android.app.assist.AssistStructure::class.java)
+            ?.let { FormParser.parse(it).usernameValue }.orEmpty()
+    } catch (e: Exception) {
+        ""
+    }
+
+    @Composable
+    private fun NewPasswordScreen(where: String, onUse: suspend (username: String, password: String) -> Unit, onClose: () -> Unit) {
+        val scope = rememberCoroutineScope()
+        val scheme = MaterialTheme.colorScheme
+        var username by remember { mutableStateOf(typedUsername()) }
+        var easy by remember { mutableStateOf(false) }
+        var password by remember { mutableStateOf(PasswordGenerator.generate(GeneratorOptions())) }
+        var busy by remember { mutableStateOf(false) }
+        // Changing a password: the page rarely says whose, but there may be only one login it can be.
+        LaunchedEffect(Unit) {
+            if (isSignUp || username.isNotBlank()) return@LaunchedEffect
+            val fitting = vault.matches(vault.all(), webDomain, targetPackage)
+            val recent = RecentFills.recent(webDomain, targetPackage)
+            val login = fitting.firstOrNull { it.id == recent } ?: fitting.singleOrNull()
+            if (login != null && !login.isLocked && username.isBlank()) username = login.username
+        }
+        fun another() { password = PasswordGenerator.generate(GeneratorOptions(speakable = easy)) }
+        Column(
+            Modifier.fillMaxSize().systemBarsPadding().imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Strong password", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold))
+                    Text("For $where", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = onClose) { Icon(TazIcons.Close, contentDescription = "Close") }
+            }
+            Column(
+                Modifier.fillMaxWidth().background(scheme.surface, RoundedCornerShape(24.dp)).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(password, style = MaterialTheme.typography.headlineSmall.copy(fontFamily = com.zero7goat.taz.core.ui.AppFonts.monospace))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.FilterChip(
+                        selected = easy,
+                        onClick = { easy = !easy; another() },
+                        label = { Text("Easy to say") }
+                    )
+                    Spacer(Modifier.weight(1f))
+                    androidx.compose.material3.TextButton(onClick = { another() }) { Text("Another one") }
+                }
+            }
+            androidx.compose.material3.OutlinedTextField(
+                value = username,
+                onValueChange = { username = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Username or email") },
+                supportingText = { Text("Saved with the password. You can add it later.") },
+                singleLine = true
+            )
+            androidx.compose.material3.Button(
+                onClick = { busy = true; scope.launch { onUse(username, password) } },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Save in TAZ and fill") }
+        }
+    }
+
+    /** Saves the new password first, so it can never be on the page and nowhere else, then fills it. */
+    private suspend fun finishWithNew(username: String, password: String) {
+        try {
+            AutofillSaver(vault).save(webDomain, targetPackage, username, password, asNew = isSignUp && username.isBlank())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Toast.makeText(this, "The password couldn't be saved, so it wasn't filled", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        Toast.makeText(this, "Saved in TAZ", Toast.LENGTH_SHORT).show()
+        setResult(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, AutofillDatasets.newPassword(this, newIds, password)))
+        finish()
+    }
+
     @Composable
     private fun PickerEmpty(title: String, body: String) {
         Column(
@@ -371,6 +469,7 @@ class AutofillPickerActivity : FragmentActivity() {
         const val EXTRA_WEB_DOMAIN = "com.zero7goat.taz.autofill.WEB_DOMAIN"
         const val EXTRA_PACKAGE = "com.zero7goat.taz.autofill.PACKAGE"
         const val EXTRA_CREDENTIAL_ID = "com.zero7goat.taz.autofill.CREDENTIAL_ID"
+        const val EXTRA_NEW_IDS = "com.zero7goat.taz.autofill.NEW_IDS"
         const val EXTRA_OTP_IDS = "com.zero7goat.taz.autofill.OTP_IDS"
         const val EXTRA_MODE = "com.zero7goat.taz.autofill.MODE"
     }

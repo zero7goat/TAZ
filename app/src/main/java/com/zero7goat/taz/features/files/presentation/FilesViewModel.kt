@@ -404,6 +404,9 @@ class FilesViewModel(
         viewModelScope.launch { repository.updateDetails(file, displayName, keywords, description) }
     }
 
+    /** Changes only the name. */
+    fun rename(file: FileEntity, name: String) = updateDetails(file, name, file.keywords, file.description)
+
     fun moveFile(file: FileEntity, folderId: String?) {
         viewModelScope.launch { repository.moveFile(file, folderId) }
     }

@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -84,6 +85,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zero7goat.taz.core.ui.AppFonts
 import com.zero7goat.taz.core.ui.TazIcons
+import androidx.compose.ui.draw.clip
+import com.zero7goat.taz.core.ui.findFragmentActivity
 import com.zero7goat.taz.features.files.data.FileEntity
 import com.zero7goat.taz.features.files.domain.formatFileSize
 import java.io.File
@@ -98,15 +101,14 @@ import kotlinx.coroutines.withContext
 private const val MAX_ZOOM = 5f
 private const val DOUBLE_TAP_ZOOM = 2.5f
 
-/** The toolbar every viewer shares: back, the file name, and share / open in another app. */
+/** The bar every viewer shares: back, the file's name, what this viewer needs, and the ⋮ menu. */
 @Composable
-private fun ViewerBar(
+internal fun ViewerBar(
     title: String,
     subtitle: String?,
     onBack: () -> Unit,
-    onShare: () -> Unit,
-    onOpen: () -> Unit,
     background: Color,
+    menu: @Composable () -> Unit,
     actions: @Composable () -> Unit = {}
 ) {
     Row(
@@ -131,8 +133,100 @@ private fun ViewerBar(
             }
         }
         actions()
-        IconButton(onClick = onShare) { Icon(TazIcons.Share, contentDescription = "Share") }
-        IconButton(onClick = onOpen) { Icon(TazIcons.OpenExternal, contentDescription = "Open in another app") }
+        menu()
+    }
+}
+
+/** What can be done with the file being shown, along the bottom where thumbs reach. */
+@Composable
+internal fun ViewerTools(tools: List<FileTool>, background: Color) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(background)
+            .navigationBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+        tools.forEach { tool ->
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(onClick = tool.onClick, role = androidx.compose.ui.semantics.Role.Button)
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(tool.icon, contentDescription = null, modifier = Modifier.size(22.dp))
+                Text(tool.label, modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** White status bar icons while a dark stage (a photo, a video) fills the screen. */
+@Composable
+internal fun DarkStageBars() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val activity = androidx.compose.ui.platform.LocalContext.current.findFragmentActivity()
+    androidx.compose.runtime.DisposableEffect(activity) {
+        val controller = activity?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        val statusWas = controller?.isAppearanceLightStatusBars ?: false
+        val navigationWas = controller?.isAppearanceLightNavigationBars ?: false
+        controller?.isAppearanceLightStatusBars = false
+        controller?.isAppearanceLightNavigationBars = false
+        onDispose {
+            controller?.isAppearanceLightStatusBars = statusWas
+            controller?.isAppearanceLightNavigationBars = navigationWas
+        }
+    }
+}
+
+/** A file TAZ has no viewer for (or can't read): what it is, and the one thing to do with it. */
+@Composable
+internal fun PlainFilePage(
+    file: FileEntity,
+    icon: ImageVector,
+    message: String,
+    action: FileTool?,
+    onClose: () -> Unit,
+    tools: List<FileTool>,
+    menu: @Composable () -> Unit
+) {
+    BackHandler(onBack = onClose)
+    Column(Modifier.fillMaxSize()) {
+        ViewerBar(file.displayName, formatFileSize(file.sizeBytes), onClose, Color.Transparent, menu)
+        Column(
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Box(
+                Modifier.size(104.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(32.dp)),
+                contentAlignment = Alignment.Center
+            ) { Icon(icon, contentDescription = null, modifier = Modifier.size(44.dp), tint = MaterialTheme.colorScheme.primary) }
+            Text(
+                file.displayName,
+                modifier = Modifier.padding(top = 20.dp),
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                message,
+                modifier = Modifier.padding(top = 8.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            if (action != null) {
+                androidx.compose.material3.Button(onClick = action.onClick, modifier = Modifier.padding(top = 24.dp)) {
+                    Icon(action.icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(action.label, modifier = Modifier.padding(start = 8.dp))
+                }
+            }
+        }
+        ViewerTools(tools, Color.Transparent)
     }
 }
 
@@ -144,13 +238,15 @@ private fun ViewerBar(
  * at a time at a capped resolution, so even very large photos cannot exhaust memory.
  */
 @Composable
-fun ImageViewer(
+internal fun ImageViewer(
     images: List<FileEntity>,
     startId: String,
     resolveBlob: (FileEntity) -> File?,
     onClose: () -> Unit,
-    onShare: (FileEntity) -> Unit,
-    onOpen: (FileEntity) -> Unit
+    /** The image on screen changed: the tools and the menu are about this one now. */
+    onShown: (FileEntity) -> Unit,
+    tools: List<FileTool>,
+    menu: @Composable () -> Unit
 ) {
     val startIndex = images.indexOfFirst { it.id == startId }.coerceAtLeast(0)
     val pager = rememberPagerState(initialPage = startIndex) { images.size }
@@ -162,6 +258,12 @@ fun ImageViewer(
     val scope = rememberCoroutineScope()
 
     BackHandler(onBack = onClose)
+    DarkStageBars()
+    val latestImages by androidx.compose.runtime.rememberUpdatedState(images)
+    val latestOnShown by androidx.compose.runtime.rememberUpdatedState(onShown)
+    LaunchedEffect(pager) {
+        androidx.compose.runtime.snapshotFlow { latestImages.getOrNull(pager.settledPage) }.collect { shown -> shown?.let { latestOnShown(it) } }
+    }
 
     // A dark stage is the convention for photos in every theme; its controls use white.
     CompositionLocalProvider(LocalContentColor provides Color.White) {
@@ -188,8 +290,7 @@ fun ImageViewer(
                         title = current.displayName,
                         subtitle = if (images.size > 1) "${pager.currentPage + 1} of ${images.size}" else formatFileSize(current.sizeBytes),
                         onBack = onClose,
-                        onShare = { onShare(current) },
-                        onOpen = { onOpen(current) },
+                        menu = menu,
                         background = Color.Black.copy(alpha = 0.55f),
                         actions = {
                             val zoomed = (currentZoom?.scale ?: 1f) > 1.01f
@@ -205,6 +306,9 @@ fun ImageViewer(
                         }
                     )
                 }
+            }
+            AnimatedVisibility(visible = chromeVisible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
+                ViewerTools(tools, Color.Black.copy(alpha = 0.55f))
             }
         }
     }
@@ -346,12 +450,12 @@ private sealed interface ImageLoad {
  * Only the pages on screen are rendered.
  */
 @Composable
-fun PdfViewer(
+internal fun PdfViewer(
     file: FileEntity,
     document: PdfPreviewDocument,
     onClose: () -> Unit,
-    onShare: () -> Unit,
-    onOpen: () -> Unit
+    tools: List<FileTool>,
+    menu: @Composable () -> Unit
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -377,8 +481,7 @@ fun PdfViewer(
             title = file.displayName,
             subtitle = "Page ${(currentPage + 1).coerceAtMost(pageCount)} of $pageCount",
             onBack = onClose,
-            onShare = onShare,
-            onOpen = onOpen,
+            menu = menu,
             background = MaterialTheme.colorScheme.surface,
             actions = {
                 IconButton(onClick = {
@@ -443,7 +546,6 @@ fun PdfViewer(
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
                     .padding(bottom = 12.dp),
                 shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -469,6 +571,7 @@ fun PdfViewer(
                 }
             }
         }
+        ViewerTools(tools, MaterialTheme.colorScheme.surface)
     }
 
     if (goTo) {
@@ -564,12 +667,12 @@ fun readTextDocument(file: File): TextDocument? =
  * between wrapping long lines and scrolling sideways.
  */
 @Composable
-fun TextViewer(
+internal fun TextViewer(
     file: FileEntity,
     resolveBlob: (FileEntity) -> File?,
     onClose: () -> Unit,
-    onShare: () -> Unit,
-    onOpen: () -> Unit
+    tools: List<FileTool>,
+    menu: @Composable () -> Unit
 ) {
     val document by produceState<TextLoad>(TextLoad.Loading, file.id) {
         value = withContext(Dispatchers.IO) {
@@ -588,8 +691,7 @@ fun TextViewer(
                 "${it.doc.lines.size} lines · ${formatFileSize(file.sizeBytes)} · UTF-8" + if (it.doc.isTruncated) " · beginning only" else ""
             },
             onBack = onClose,
-            onShare = onShare,
-            onOpen = onOpen,
+            menu = menu,
             background = MaterialTheme.colorScheme.surface,
             actions = {
                 IconButton(onClick = { wrap = !wrap }) {
@@ -600,16 +702,19 @@ fun TextViewer(
                 }
             }
         )
+        Box(Modifier.weight(1f)) {
         when (val state = document) {
             TextLoad.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             TextLoad.Failed -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    "This file couldn't be read as text. It may be missing, damaged or in another encoding. Try Open.",
+                    "This file couldn't be read as text. It may be missing, damaged or in another encoding. Try opening it in another app.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             is TextLoad.Ready -> CodeLines(state.doc, wrap)
         }
+        }
+        ViewerTools(tools, MaterialTheme.colorScheme.surface)
     }
 }
 
@@ -666,7 +771,7 @@ private fun CodeLines(doc: TextDocument, wrap: Boolean) {
                 if (doc.isTruncated) {
                     item {
                         Text(
-                            "Only the first part of this file is shown. Use Open to see all of it.",
+                            "Only the first part of this file is shown. Open it in another app to see all of it.",
                             modifier = Modifier.padding(16.dp).widthIn(max = 360.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall
@@ -678,21 +783,3 @@ private fun CodeLines(doc: TextDocument, wrap: Boolean) {
     }
 }
 
-/** Used by the detail screen for its tappable "open the viewer" affordance. */
-@Composable
-fun ViewerHint(icon: ImageVector, text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-    ) {
-        Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null)
-            Spacer(Modifier.width(12.dp))
-            Text(text, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            Icon(TazIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
-        }
-    }
-}

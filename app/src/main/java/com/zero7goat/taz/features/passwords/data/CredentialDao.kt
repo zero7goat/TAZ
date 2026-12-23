@@ -31,6 +31,9 @@ interface CredentialDao {
     @Query("UPDATE credentials SET isFavorite = :isFavorite WHERE id = :id")
     suspend fun setFavorite(id: String, isFavorite: Boolean)
 
+    @Query("UPDATE credentials SET serviceName = :name, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setName(id: String, name: String, updatedAt: Long)
+
     @Query("UPDATE credentials SET folderId = :folderId WHERE id = :id")
     suspend fun setFolder(id: String, folderId: String?)
 

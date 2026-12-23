@@ -29,6 +29,9 @@ interface NoteDao {
     @Query("UPDATE notes SET isFavorite = :isFavorite WHERE id = :id")
     suspend fun setFavorite(id: String, isFavorite: Boolean)
 
+    @Query("UPDATE notes SET title = :title, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setTitle(id: String, title: String, updatedAt: Long)
+
     @Query("UPDATE notes SET isPinned = :isPinned WHERE id = :id")
     suspend fun setPinned(id: String, isPinned: Boolean)
 

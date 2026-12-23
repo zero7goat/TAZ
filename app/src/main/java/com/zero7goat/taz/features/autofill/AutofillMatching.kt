@@ -79,6 +79,27 @@ object FieldClassifier {
         return FieldKind.OTHER
     }
 
+    private val newWords = listOf("new", "confirm", "repeat", "again", "retype", "reenter", "re-enter", "verify", "signup", "sign-up", "register", "create")
+    private val currentWords = listOf("current", "old", "existing")
+
+    /** For the password boxes of one page, in order: which ones ask for a new password (signing up, changing it). */
+    fun newPasswordBoxes(boxes: List<FieldTraits>): List<Boolean> {
+        fun said(t: FieldTraits) = (t.autofillHints + t.htmlAutocomplete).joinToString(" ").lowercase()
+        fun words(t: FieldTraits) = listOf(t.idEntry, t.htmlName, t.hint).joinToString(" ").lowercase()
+        val current = boxes.map { t -> said(t).let { it.contains("current-password") } || currentWords.any { words(t).contains(it) } }
+        val marked = boxes.mapIndexed { i, t ->
+            !current[i] && (said(t).replace("-", "").contains("newpassword") || newWords.any { words(t).contains(it) })
+        }
+        return when {
+            marked.any { it } -> marked
+            // Two boxes and nothing said: a password and the same one again. Three: the old one first.
+            boxes.size == 2 && current.none { it } -> listOf(true, true)
+            boxes.size == 2 && current[0] -> listOf(false, true)
+            boxes.size >= 3 -> boxes.indices.map { it > 0 && !current[it] }
+            else -> boxes.map { false }
+        }
+    }
+
     /** True if a text field could be a username box sitting next to a password box. */
     fun isPlainTextInput(t: FieldTraits): Boolean {
         val htmlType = t.htmlType.lowercase()
@@ -99,12 +120,23 @@ object AutofillMatcher {
         "release", "lite", "free", "pro", "beta", "official", "the", "google", "gms", "de", "uk", "in", "us"
     )
 
-    private val secondLevelSuffixes = setOf("co", "com", "org", "net", "ac", "gov", "edu", "ne", "or")
+    private val secondLevelSuffixes = setOf("co", "com", "org", "net", "ac", "gov", "edu", "ne", "or", "go", "gob", "gouv", "nic", "gen", "ltd", "plc")
+
+    /** Places where every subdomain is somebody else's site: a login for one never fits another. */
+    private val sharedHosts = setOf(
+        "github.io", "gitlab.io", "pages.dev", "workers.dev", "vercel.app", "netlify.app", "netlify.com", "herokuapp.com",
+        "web.app", "firebaseapp.com", "appspot.com", "blogspot.com", "wordpress.com", "tumblr.com", "wixsite.com",
+        "weebly.com", "squarespace.com", "myshopify.com", "azurewebsites.net", "cloudfront.net", "amazonaws.com",
+        "onrender.com", "fly.dev", "surge.sh", "glitch.me", "repl.co", "replit.app", "ngrok.io", "duckdns.org"
+    )
 
     /** "accounts.google.com" and "mail.google.com" both become "google.com"; "bbc.co.uk" stays. */
     fun baseDomain(host: String): String {
         val labels = host.lowercase().trim('.').removePrefix("www.").split('.').filter { it.isNotEmpty() }
+        // A number address (a router, say) is one place, not a name with parts.
+        if (labels.size == 4 && labels.all { part -> part.all(Char::isDigit) }) return labels.joinToString(".")
         if (labels.size <= 2) return labels.joinToString(".")
+        if (labels.takeLast(2).joinToString(".") in sharedHosts) return labels.takeLast(3).joinToString(".")
         val take = if (labels.last().length == 2 && labels[labels.size - 2] in secondLevelSuffixes) 3 else 2
         return labels.takeLast(take).joinToString(".")
     }
@@ -138,6 +170,13 @@ object AutofillMatcher {
             val name = candidate.serviceName.lowercase().filter { it.isLetterOrDigit() }
             words.any { word -> (siteWord.isNotEmpty() && siteWord == word) || (name.isNotEmpty() && (name == word || name.contains(word))) }
         }.sortedBy { it.serviceName.lowercase() }
+    }
+
+    /** What to call a new login saved from a website: "Github" for github.com. An address of numbers stays as it is. */
+    fun nameForSite(host: String): String {
+        val base = baseDomain(host)
+        val word = base.substringBefore('.')
+        return if (word.length < 2 || word.all(Char::isDigit)) base else word.replaceFirstChar { it.uppercase() }
     }
 
     /** What to call a new login saved from an app with no website: "Instagram" for com.instagram.android. */

@@ -329,6 +329,10 @@ class PasswordsViewModel(
         viewModelScope.launch { batch { targets.forEach { repository.setFolder(it, folderId) } } }
     }
 
+    fun rename(id: String, name: String) {
+        viewModelScope.launch { repository.rename(id, name) }
+    }
+
     fun setFavorite(ids: Collection<String>, isFavorite: Boolean) {
         val targets = ids.toList()
         viewModelScope.launch { batch { targets.forEach { repository.setFavorite(it, isFavorite) } } }

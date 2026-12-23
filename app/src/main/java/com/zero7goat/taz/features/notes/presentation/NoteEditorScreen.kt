@@ -238,6 +238,11 @@ private fun EditorContent(
     var jumpTo by remember { mutableStateOf<Int?>(null) }
     // The table being edited: its place in the note, or null for a new one.
     var editingTable by remember { mutableStateOf<TableTarget?>(null) }
+    val recordVoiceNote = com.zero7goat.taz.core.ui.rememberVoiceNoteAttacher(noteId) {
+        showDetails = true
+        // A note with nothing written is never kept: the recording gives it a name.
+        if (titleState.text.isBlank() && bodyState.text.isBlank()) titleState.replaceAllText("Voice note")
+    }
     val find = remember { FindState() }
     val scroll = rememberScrollState()
     val snackbar = com.zero7goat.taz.core.ui.LocalSnackbar.current
@@ -437,6 +442,7 @@ private fun EditorContent(
                 if (!editor.fieldsReadable) UnreadableFieldsNotice()
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Spacer(Modifier.size(16.dp))
+                val liveFormatting = rememberLiveFormatting(bodyActive, LiveHighlight.copy(alpha = 0.45f))
                 NoteTextScale(featureSettings.noteTextPercent) {
                 PlainField(
                     state = bodyState,
@@ -448,7 +454,9 @@ private fun EditorContent(
                         .heightIn(min = 320.dp)
                         .onGloballyPositioned { find.bodyTop = it.positionInParent().y }
                         .onFocusChanged { if (it.hasFocus) bodyActive = true },
-                    output = if (find.open) matchHighlighter(find, MaterialTheme.colorScheme.tertiary) else null,
+                    output = if (find.open) matchHighlighter(find, MaterialTheme.colorScheme.tertiary) else liveFormatting,
+                    input = ListTypingTransformation,
+                    fieldModifier = if (find.open) Modifier else Modifier.tickBoxes(bodyState, { bodyActive }) { find.layout?.invoke() },
                     onLayout = { find.layout = it }
                 )
                 }
@@ -470,7 +478,8 @@ private fun EditorContent(
                 },
                 onSketch = { sketching = SketchTarget.New },
                 onLinkNote = { bodyState.edit { replace(selection.min, selection.max, "[[") } },
-                onTable = { editingTable = TableTarget(null) }
+                onTable = { editingTable = TableTarget(null) },
+                onVoiceNote = recordVoiceNote
             )
         }
     }
@@ -737,6 +746,11 @@ private fun NoteTextScale(percent: Int, content: @Composable () -> Unit) {
     )
 }
 
+private val BoxMarks = listOf("- [ ] ", "- [x] ", "- [X] ")
+
+/** The yellow behind highlighted words while writing. */
+private val LiveHighlight = Color(0xFFFFD54F)
+
 /** What the sketch editor is open for. */
 internal sealed interface SketchTarget {
     data object New : SketchTarget
@@ -851,7 +865,8 @@ private fun FormattingBar(
     onInsertImage: () -> Unit,
     onSketch: () -> Unit = {},
     onLinkNote: () -> Unit = {},
-    onTable: () -> Unit = {}
+    onTable: () -> Unit = {},
+    onVoiceNote: () -> Unit = {}
 ) {
     var insertMenu by remember { mutableStateOf(false) }
     val history = body.undoState
@@ -866,11 +881,16 @@ private fun FormattingBar(
         ) {
             FormatIconButton(TazIcons.Undo, "Undo", enabled && history.canUndo) { history.undo() }
             FormatIconButton(TazIcons.Redo, "Redo", enabled && history.canRedo) { history.redo() }
+            FormatIconButton(TazIcons.Checkbox, "Checkbox", enabled) {
+                body.toggleLinePrefix("- [ ] ", recognised = BoxMarks, others = listOf("- "))
+            }
+            FormatIconButton(TazIcons.Rows, "List", enabled) { body.toggleLinePrefix("- ", others = BoxMarks) }
             FormatIconButton(TazIcons.Pen, "Sketch", true, onSketch)
             Box {
                 FormatIconButton(TazIcons.Plus, "Insert", enabled) { insertMenu = true }
                 TazMenu(expanded = insertMenu, onDismissRequest = { insertMenu = false }) {
                     InsertItem(TazIcons.Image, "Picture") { insertMenu = false; onInsertImage() }
+                    InsertItem(TazIcons.Mic, "Voice note") { insertMenu = false; onVoiceNote() }
                     InsertItem(TazIcons.Table, "Table") { insertMenu = false; onTable() }
                     InsertItem(TazIcons.Notes, "Link to a note") { insertMenu = false; onLinkNote() }
                     InsertItem(TazIcons.TextLines, "Code") { insertMenu = false; body.insertCodeBlock() }
@@ -888,9 +908,6 @@ private fun FormattingBar(
             }
             FormatIconButton(TazIcons.Quote, "Quote", enabled) {
                 body.toggleLinePrefix("> ")
-            }
-            FormatIconButton(TazIcons.Checkbox, "Checkbox", enabled) {
-                body.toggleLinePrefix("- [ ] ", recognised = listOf("- [ ] ", "- [x] ", "- [X] "))
             }
             FormatIconButton(TazIcons.Link, "Link", enabled) { body.insertLink() }
         }
@@ -1023,6 +1040,8 @@ private fun PlainField(
     modifier: Modifier = Modifier,
     lineLimits: TextFieldLineLimits = TextFieldLineLimits.Default,
     output: androidx.compose.foundation.text.input.OutputTransformation? = null,
+    input: androidx.compose.foundation.text.input.InputTransformation? = null,
+    fieldModifier: Modifier = Modifier,
     onLayout: ((() -> androidx.compose.ui.text.TextLayoutResult?) -> Unit)? = null
 ) {
     Box(modifier = modifier.fillMaxWidth()) {
@@ -1035,7 +1054,8 @@ private fun PlainField(
         }
         BasicTextField(
             state = state,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = fieldModifier.fillMaxWidth(),
+            inputTransformation = input,
             textStyle = textStyle,
             cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
