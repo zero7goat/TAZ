@@ -1,5 +1,6 @@
 package com.zero7goat.taz.core.ui
 
+import com.zero7goat.taz.ui.theme.AccentButton
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,7 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /** The versionCode whose "What's new" this build shows. */
-const val WHATS_NEW_VERSION = 13
+const val WHATS_NEW_VERSION = 14
 
 private class Page(val icon: ImageVector, val title: String, val text: String)
 
@@ -85,10 +85,10 @@ fun WelcomeScreen(onDone: (setUpLock: Boolean) -> Unit) {
             }
         }
         if (index < pages.lastIndex) {
-            Button(onClick = { index++ }, modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("Next") }
+            AccentButton(onClick = { index++ }, modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("Next") }
             TextButton(onClick = { onDone(false) }) { Text("Skip") }
         } else {
-            Button(onClick = { onDone(true) }, modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("Set up app lock") }
+            AccentButton(onClick = { onDone(true) }, modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) { Text("Set up app lock") }
             TextButton(onClick = { onDone(false) }) { Text("Maybe later") }
         }
     }
@@ -97,15 +97,6 @@ fun WelcomeScreen(onDone: (setUpLock: Boolean) -> Unit) {
 /** Shown once after updating to this version. */
 @Composable
 fun WhatsNewScreen(onDone: () -> Unit) {
-    val items = remember {
-        listOf(
-            Page(TazIcons.Lock, "Notes are encrypted", "The text, titles, earlier versions, pictures and sketches of all your notes are now encrypted on this phone, like your passwords. Older notes are converted by themselves."),
-            Page(TazIcons.Phone, "Move to a new phone", "Scan a code and everything copies straight across on your own Wi-Fi. No cloud, no file to carry. It's in Settings > Backup and transfer."),
-            Page(TazIcons.Page, "Better scanning", "TAZ finds the edges of the page, straightens it and turns the paper white. Tap a scanned page to change its corners or look."),
-            Page(TazIcons.Restore, "Undo", "Renamed, moved or deleted the wrong thing? Tap Undo at the bottom of the screen."),
-            Page(TazIcons.Shield, "Harder to spy on", "Other apps can't draw over TAZ, and the keyboard is asked not to remember what you type here.")
-        )
-    }
     Column(
         Modifier
             .fillMaxSize()
@@ -113,25 +104,39 @@ fun WhatsNewScreen(onDone: () -> Unit) {
             .padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("What's new in TAZ 2.9", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(vertical = 16.dp))
+        Text("What's new in TAZ 3.0", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(vertical = 16.dp))
         Column(
             Modifier
                 .weight(1f)
                 .widthIn(max = 520.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            items.forEach { item ->
-                Row(verticalAlignment = Alignment.Top) {
-                    Icon(item.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                    Spacer(Modifier.size(16.dp))
-                    Column {
-                        Text(item.title, style = MaterialTheme.typography.titleMedium)
-                        Text(item.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+        ) { WhatsNewList() }
+        AccentButton(onClick = onDone, modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().height(52.dp).padding(top = 4.dp), shape = RoundedCornerShape(14.dp)) { Text("Continue") }
+    }
+}
+
+/** The changes themselves, also shown in Settings → About. */
+@Composable
+fun WhatsNewList() {
+    val items = remember {
+        listOf(
+            Page(TazIcons.Lock, "Names are encrypted too", "Names of logins, files and folders, websites and tags. Existing ones are converted by themselves."),
+            Page(TazIcons.Shield, "Harder to break into", "Stronger protection for your passcode, which stays the same. Autofill asks before a login goes to a new app or a different site."),
+            Page(TazIcons.Palette, "Gradients and new fonts", "Six gradient colours, and the fonts Figtree, Nunito and Lora. They're in Settings > Appearance."),
+            Page(TazIcons.Sliders, "A clearer Sort and view", "View, order and filters in one short panel, the same on every page."),
+            Page(TazIcons.Info, "Tidier Settings", "Shorter lists, sorted into groups. Updates and privacy are now in About TAZ.")
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        items.forEach { item ->
+            Row(verticalAlignment = Alignment.Top) {
+                Icon(item.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.size(16.dp))
+                Column {
+                    Text(item.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(item.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
-        Button(onClick = onDone, modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().height(52.dp).padding(top = 4.dp), shape = RoundedCornerShape(14.dp)) { Text("Continue") }
     }
 }

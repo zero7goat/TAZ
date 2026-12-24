@@ -1,15 +1,12 @@
 package com.zero7goat.taz.features.passwords.presentation
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,8 +18,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,13 +30,19 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.zero7goat.taz.core.ui.SortViewSheet
+import com.zero7goat.taz.core.ui.SegmentRow
+import com.zero7goat.taz.core.ui.Segment
+import com.zero7goat.taz.core.ui.PanelSwitch
+import com.zero7goat.taz.core.ui.PanelPick
+import com.zero7goat.taz.core.ui.GroupLabel
+import com.zero7goat.taz.core.ui.CardLine
+import com.zero7goat.taz.core.ui.CardGroup
 import com.zero7goat.taz.core.settings.ItemSort
 import com.zero7goat.taz.core.settings.ListPage
-import com.zero7goat.taz.core.settings.ViewOptions
 import com.zero7goat.taz.core.settings.ViewPrefs
 import com.zero7goat.taz.core.tags.TagTarget
 import com.zero7goat.taz.core.ui.ItemLooks
@@ -60,7 +61,6 @@ import com.zero7goat.taz.core.ui.LocalSnackbar
 import com.zero7goat.taz.core.security.ClipboardGuard
 import com.zero7goat.taz.core.ui.NewButton
 import com.zero7goat.taz.core.ui.PageMenuItem
-import com.zero7goat.taz.core.ui.PageOptionsSheet
 import com.zero7goat.taz.core.ui.PageContent
 import com.zero7goat.taz.core.ui.PageRow
 import com.zero7goat.taz.core.ui.PageSearch
@@ -75,11 +75,6 @@ import com.zero7goat.taz.core.ui.RowBadge
 import com.zero7goat.taz.core.ui.RowStatusIcon
 import com.zero7goat.taz.core.ui.SelectionAction
 import com.zero7goat.taz.core.ui.SelectionBottomBar
-import com.zero7goat.taz.core.ui.SheetChoice
-import com.zero7goat.taz.core.ui.SheetDivider
-import com.zero7goat.taz.core.ui.SheetDone
-import com.zero7goat.taz.core.ui.SheetLabel
-import com.zero7goat.taz.core.ui.SheetSwitch
 import com.zero7goat.taz.core.ui.TagChipLine
 import com.zero7goat.taz.core.ui.TazIcons
 import com.zero7goat.taz.core.ui.softBadge
@@ -252,8 +247,8 @@ fun PasswordsScreen(
                             !state.isBrowsing -> EmptyState(
                                 icon = TazIcons.Search,
                                 title = "No matching logins",
-                                message = "Search looks at names, usernames, websites and tags. Try another word, or turn off the filters.",
-                                actionLabel = "Clear search",
+                                message = if (searchState.text.isEmpty()) "Nothing here fits the filters." else "Search looks at names, usernames, websites and tags. Try another word, or turn off the filters.",
+                                actionLabel = if (searchState.text.isEmpty()) "Turn off filters" else "Clear search",
                                 onAction = { searchState.replaceAllText(""); viewModel.setFavoritesOnly(false); viewModel.setCategoryFilter(null) }
                             )
                             state.currentFolder != null -> EmptyState(
@@ -424,22 +419,22 @@ fun PasswordsScreen(
     }
 
     if (showOptions) {
-        PageOptionsSheet(onDismiss = { showOptions = false }) {
-            SheetLabel("Show")
-            SheetSwitch("Favorites only", state.favoritesOnly, viewModel::setFavoritesOnly, icon = TazIcons.Star)
-            SheetSwitch("Tags in the list", options.showTags, { on -> scope.launch { viewPrefs.setShowTags(ListPage.PASSWORDS, on) } }, icon = TazIcons.Tag)
-            SheetDivider()
-            SheetLabel("Category")
-            SheetChoice("All categories", state.categoryFilter == null) { viewModel.setCategoryFilter(null) }
-            state.categories.forEach { category ->
-                SheetChoice(category.name, category.key == state.categoryFilter) { viewModel.setCategoryFilter(category.key) }
+        SortViewSheet(
+            onDismiss = { showOptions = false },
+            onReset = if (state.favoritesOnly || state.categoryFilter != null) { { viewModel.setFavoritesOnly(false); viewModel.setCategoryFilter(null) } } else null
+        ) {
+            GroupLabel("Sort by")
+            SegmentRow(listOf(ItemSort.NAME, ItemSort.RECENT, ItemSort.CREATED).map { Segment(it, it.short) }, sort) {
+                scope.launch { viewPrefs.setSort(ListPage.PASSWORDS, it.key) }
             }
-            SheetDivider()
-            SheetLabel("Sort by")
-            listOf(ItemSort.NAME, ItemSort.RECENT, ItemSort.CREATED).forEach { option ->
-                SheetChoice(option.label, option == sort) { scope.launch { viewPrefs.setSort(ListPage.PASSWORDS, option.key) } }
+            GroupLabel("Show")
+            CardGroup {
+                PanelPick("Category", listOf<Pair<String?, String>>(null to "All") + state.categories.map { it.key to it.name }, state.categoryFilter, viewModel::setCategoryFilter)
+                CardLine()
+                PanelSwitch("Only favorites", state.favoritesOnly, viewModel::setFavoritesOnly)
+                CardLine()
+                PanelSwitch("Tags under each login", options.showTags) { on -> scope.launch { viewPrefs.setShowTags(ListPage.PASSWORDS, on) } }
             }
-            SheetDone(onClick = { showOptions = false })
         }
     }
 }

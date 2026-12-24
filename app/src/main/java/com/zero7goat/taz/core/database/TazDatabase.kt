@@ -44,28 +44,48 @@ import com.zero7goat.taz.features.passwords.data.CredentialEntity
 )
 abstract class TazDatabase : RoomDatabase() {
 
-    abstract fun folderDao(): FolderDao
+    abstract fun rawFolderDao(): FolderDao
 
-    abstract fun tagDao(): TagDao
+    abstract fun rawTagDao(): TagDao
 
-    abstract fun categoryDao(): CategoryDao
+    abstract fun rawCategoryDao(): CategoryDao
 
     /** The notes as stored. Only the converter needs this; everything else uses [noteDao]. */
     abstract fun rawNoteDao(): NoteDao
 
     abstract fun vaultKeyDao(): VaultKeyDao
 
-    /** Encrypts note text with this vault's own key. */
+    /** Encrypts notes and names with this vault's own key. */
     val vaultText by lazy { VaultText(vaultKeyDao(), KeystoreFieldCipher()) }
+
+    private val names by lazy { SealedNames(vaultText) }
+    private val sealedFolders by lazy { SealedFolderDao(rawFolderDao(), names) }
+    private val sealedCredentials by lazy { SealedCredentialDao(rawCredentialDao(), names) }
+    private val sealedFiles by lazy { SealedFileDao(rawFileDao(), names) }
+    private val sealedTags by lazy { SealedTagDao(rawTagDao(), names) }
+    private val sealedCategories by lazy { SealedCategoryDao(rawCategoryDao(), names) }
+    private val sealedPasskeys by lazy { SealedPasskeyDao(rawPasskeyDao(), names) }
+    private val sealedAttachments by lazy { SealedAttachmentDao(rawAttachmentDao(), sealedFiles) }
+
+    // The tables as TAZ uses them. The raw ones hold encrypted names and are only for the converter.
+    fun folderDao(): FolderDao = sealedFolders
+    fun credentialDao(): CredentialDao = sealedCredentials
+    fun fileDao(): FileDao = sealedFiles
+    fun tagDao(): TagDao = sealedTags
+    fun categoryDao(): CategoryDao = sealedCategories
+    fun passkeyDao(): PasskeyDao = sealedPasskeys
+    fun attachmentDao(): AttachmentDao = sealedAttachments
+
+    abstract fun nameSealingDao(): NameSealingDao
 
     private val sealedNotes by lazy { SealedNoteDao(rawNoteDao(), vaultText) }
     private val sealedHistory by lazy { SealedNoteHistoryDao(rawNoteHistoryDao(), vaultText) }
 
     fun noteDao(): NoteDao = sealedNotes
 
-    abstract fun credentialDao(): CredentialDao
+    abstract fun rawCredentialDao(): CredentialDao
 
-    abstract fun fileDao(): FileDao
+    abstract fun rawFileDao(): FileDao
 
     abstract fun fileTextDao(): FileTextDao
 
@@ -75,9 +95,9 @@ abstract class TazDatabase : RoomDatabase() {
 
     fun noteHistoryDao(): NoteHistoryDao = sealedHistory
 
-    abstract fun passkeyDao(): PasskeyDao
+    abstract fun rawPasskeyDao(): PasskeyDao
 
-    abstract fun attachmentDao(): AttachmentDao
+    abstract fun rawAttachmentDao(): AttachmentDao
 
     companion object {
         // DO NOT RENAME: existing user data depends on this exact value (see DataIdentityTest).

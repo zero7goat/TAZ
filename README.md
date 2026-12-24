@@ -26,6 +26,18 @@ No account. No cloud. No tracking. Everything stays on your phone.
 
 > TAZ is not on the Play Store. You can verify the download with the SHA-256 checksum published in each release.
 
+## New in 3.0
+- **Names are encrypted too**: login names and websites, file and folder names, keywords, descriptions and tags. Existing ones are converted by themselves after the update
+- **Stronger passcode protection**: three times as much work for anyone trying to guess it. Your passcode stays the same and is upgraded the next time you type it
+- **Gradient colours**: Ocean, Aurora, Sunset, Berry, Ember and Midnight, next to the plain ones, with a live preview
+- **New fonts**: Figtree, Nunito and Lora join Poppins. Liberation Serif and DejaVu Sans Mono are gone
+- **A clearer Sort and view**: view, order and filters in one short panel, the same on Notes, Files and Passwords
+- **Tidier Settings**, sorted into groups, with a new **About TAZ** page for updates, what's new, privacy and licences
+- **Safer autofill and passkeys**: TAZ only believes real browsers about which site is open. It asks before a login is filled in an app for the first time, on a different site or on an unencrypted page. Passkey account names stay hidden while TAZ is locked
+- Unencrypted temporary files left behind by an interrupted recording or share are cleaned up at the next start
+
+> A note shown in the home-screen widget is still readable there. Dates, sizes, types and the apps a login was used in are not encrypted.
+
 ## New in 2.9
 - **Notes are encrypted**: titles, text, descriptions, earlier versions, templates, pictures and sketches, with a key protected by the Android Keystore. Notes from earlier versions are converted by themselves after the update
 - **Move to a new phone over Wi-Fi**: scan a code on the old phone and everything copies straight across, encrypted, with no cloud and no internet. The new phone checks it all before anything is replaced
@@ -33,8 +45,6 @@ No account. No cloud. No tracking. Everything stays on your phone.
 - **Undo everywhere**: after renaming, moving or deleting a note, login, file or folder. A deleted folder comes back with what was in it
 - **No drawing over TAZ**: other apps' floating windows are hidden while TAZ is open (Android 12 and later); on older versions, taps through them on TAZ's pages are refused
 - **Private keyboard**: the keyboard is asked not to learn from what you type in TAZ. Most keyboards do as asked
-
-> A note shown in the home-screen widget is still readable there. Names of folders, tags and files are not encrypted.
 
 ## New in 2.8
 - **Files open as files**: a tap shows the photo, PDF, text, sound or video itself, full screen. Share, draw, crop, sign and pages are along the bottom, and tags, dates, description and the text inside are in Details
@@ -146,13 +156,13 @@ No account. No cloud. No tracking. Everything stays on your phone.
 - Share or open files without leaving the vault workflow
 
 ### 🔒 Security & privacy
-- **App lock** with a 4–16 digit passcode, hashed with **PBKDF2-HMAC-SHA256** (200,000 iterations, per-passcode salt)
+- **App lock** with a 4–16 digit passcode, hashed with **PBKDF2-HMAC-SHA256** (600,000 iterations, per-passcode salt)
 - **Biometric unlock** (fingerprint / face) as an optional convenience
 - **Auto-lock**: immediately, 30 s, 1 min, 5 min, 15 min, or only on restart
 - **Brute-force protection**: increasing lockout delays after repeated wrong passcodes
 - **Screenshot blocking** and a hidden preview in the recent-apps switcher
 - **Overlay blocking**: other apps can't draw over TAZ, and the keyboard is asked not to learn from it
-- **Offline by design**: TAZ never sends your data to a server. TAZ goes online only when you tap *Settings > Check for updates*, which asks GitHub for the latest release, verifies the download (checksum and signing key) and hands it to Android's installer. Your data is kept. *Move to a new phone* connects your two phones directly on your own Wi-Fi, encrypted from phone to phone, and never uses the internet
+- **Offline by design**: TAZ never sends your data to a server. TAZ goes online only when you tap *Settings > About TAZ > Check for updates*, which asks GitHub for the latest release, verifies the download (checksum and signing key) and hands it to Android's installer. Your data is kept. *Move to a new phone* connects your two phones directly on your own Wi-Fi, encrypted from phone to phone, and never uses the internet
 - Forgotten your passcode? An explicit *erase everything* reset lets you start fresh (there is no backdoor)
 
 ### 🪄 Autofill
@@ -192,7 +202,7 @@ No account. No cloud. No tracking. Everything stays on your phone.
 ### 🎨 Personalisation
 - Themes: **System**, **Light**, **Dark** and **AMOLED** true black
 - Four text sizes: small, default, large, extra large
-- Bundled fonts (Poppins, Liberation Serif, DejaVu Sans Mono) that work fully offline
+- Bundled fonts (Poppins, Figtree, Nunito, Lora) that work fully offline
 - Material 3 design built entirely with Jetpack Compose
 
 ## Requirements
@@ -251,7 +261,7 @@ The crypto, backup format, lock policy and password generator are pure-JVM code 
 ## Important notes
 
 - **There is no recovery for a forgotten passcode or backup passphrase.** That is the price of having no cloud and no account. Keep your passphrase safe.
-- Files you store in the vault are encrypted (since 2.0). Notes and the images inside them are encrypted too (since 2.9). Names of folders, tags and files are not. Use encrypted backups when moving data.
+- Files you store in the vault are encrypted (since 2.0). Notes and the images inside them are encrypted too (since 2.9). Names of logins, files, folders and tags are encrypted too (since 3.0). Use encrypted backups when moving data.
 - Back up regularly. Uninstalling the app or clearing its data deletes the vault.
 
 ## License

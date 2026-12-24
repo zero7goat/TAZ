@@ -37,7 +37,9 @@ object AppReset {
         app.deleteDatabase(TazDatabase.DECOY_DATABASE_NAME)
         File(app.filesDir, "vault").deleteRecursively()
         File(app.filesDir, "decoy").deleteRecursively()
-        File(app.cacheDir, "share").deleteRecursively()
+        com.zero7goat.taz.core.storage.TempFiles.deleteAll(app)
+        // Anything else TAZ ever kept here, except the settings, which go last.
+        app.filesDir.listFiles()?.forEach { if (it.name != "datastore") it.deleteRecursively() }
         deleteMasterKey()
         File(app.filesDir, "datastore").deleteRecursively()
     }

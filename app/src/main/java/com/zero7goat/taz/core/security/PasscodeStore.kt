@@ -82,6 +82,18 @@ class PasscodeStore(
         }
     }
 
+    /** Replaces the hash of the same passcode with a stronger one. Counters and the wrong-passcode log stay. */
+    suspend fun strengthen(salt: ByteArray, iterations: Int, hash: ByteArray) {
+        val encoder = Base64.getEncoder()
+        val wrapped = cipher.encrypt(encoder.encodeToString(hash), AAD)
+        dataStore.edit { prefs ->
+            if (prefs[KEY_HASH] == null) return@edit
+            prefs[KEY_SALT] = encoder.encodeToString(salt)
+            prefs[KEY_ITERATIONS] = iterations
+            prefs[KEY_HASH] = encoder.encodeToString(wrapped)
+        }
+    }
+
     suspend fun clear() {
         dataStore.edit { it.clear() }
     }

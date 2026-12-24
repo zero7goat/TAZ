@@ -21,6 +21,7 @@ import androidx.credentials.provider.CreateEntry
 import androidx.credentials.provider.CredentialProviderService
 import androidx.credentials.provider.ProviderClearCredentialStateRequest
 import androidx.credentials.provider.PublicKeyCredentialEntry
+import com.zero7goat.taz.core.AppContainer
 import com.zero7goat.taz.core.security.VaultMode
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
@@ -70,9 +71,19 @@ class TazCredentialService : CredentialProviderService() {
             try {
                 val repository = PasskeyRepository.create(applicationContext)
                 val builder = BeginGetCredentialResponse.Builder()
+                // While TAZ is locked, not even the account names are shown; they come after the passcode.
+                val unlocked = AppContainer.lockManager(applicationContext).isUnlockedForAutofill()
                 request.beginGetCredentialOptions.filterIsInstance<BeginGetPublicKeyCredentialOption>().forEach { option ->
                     val parsed = runCatching { WebAuthn.parseRequest(option.requestJson) }.getOrNull() ?: return@forEach
-                    repository.candidates(parsed.rpId, parsed.allowCredentialIds).forEach { passkey ->
+                    val fitting = repository.candidates(parsed.rpId, parsed.allowCredentialIds)
+                    if (!unlocked && fitting.isNotEmpty()) {
+                        val intent = Intent(this@TazCredentialService, PasskeyActivity::class.java).setAction(PasskeyActivity.ACTION_GET)
+                        builder.addCredentialEntry(
+                            PublicKeyCredentialEntry.Builder(this@TazCredentialService, "Unlock TAZ", pending(intent), option).build()
+                        )
+                        return@forEach
+                    }
+                    fitting.forEach { passkey ->
                         val intent = Intent(this@TazCredentialService, PasskeyActivity::class.java)
                             .setAction(PasskeyActivity.ACTION_GET)
                             .putExtra(PasskeyActivity.EXTRA_CREDENTIAL_ID, passkey.credentialId)

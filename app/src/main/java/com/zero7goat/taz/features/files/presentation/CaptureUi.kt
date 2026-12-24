@@ -119,13 +119,9 @@ private fun SheetRow(icon: ImageVector, label: String, onClick: () -> Unit) {
 
 /** A private, temporary folder for captures; each file is moved into the vault and deleted. */
 fun captureFile(context: Context, prefix: String, extension: String): File {
-    val dir = File(context.cacheDir, "capture").also { it.mkdirs() }
+    val dir = File(context.cacheDir, com.zero7goat.taz.core.storage.TempFiles.CAPTURE_DIR).also { it.mkdirs() }
     val stamp = SimpleDateFormat("yyyy-MM-dd HHmmss", Locale.US).format(Date())
     return File(dir, "$prefix $stamp.$extension")
-}
-
-fun clearCaptures(context: Context) {
-    File(context.cacheDir, "capture").deleteRecursively()
 }
 
 /** Asks for the permissions [kind] needs, then calls [onReady]. */

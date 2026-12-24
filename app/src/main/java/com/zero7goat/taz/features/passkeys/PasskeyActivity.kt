@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
+import com.zero7goat.taz.ui.theme.AccentButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +49,10 @@ import com.zero7goat.taz.core.AppContainer
 import com.zero7goat.taz.core.security.AppLockManager
 import com.zero7goat.taz.core.ui.LockedAppFrame
 import com.zero7goat.taz.core.ui.TazIcons
+import com.zero7goat.taz.core.security.KnownBrowsers
+import com.zero7goat.taz.core.security.VaultMode
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.OutlinedButton
 import java.security.MessageDigest
 import kotlinx.coroutines.launch
 
@@ -103,14 +107,14 @@ class PasskeyActivity : FragmentActivity() {
                 textAlign = TextAlign.Center
             )
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
-            Button(
+            AccentButton(
                 enabled = !busy && options != null,
                 onClick = {
                     busy = true
                     scope.launch {
                         try {
                             val json = PasskeyRepository.create(applicationContext).create(
-                                call.requestJson, originOf(request.callingAppInfo), request.callingAppInfo.packageName, call.clientDataHash
+                                call.requestJson, callerOf(request.callingAppInfo, call.clientDataHash), request.callingAppInfo.packageName
                             )
                             val result = Intent()
                             PendingIntentHandler.setCreateCredentialResponse(result, CreatePublicKeyCredentialResponse(json))
@@ -135,17 +139,30 @@ class PasskeyActivity : FragmentActivity() {
     private fun GetContent() {
         val request = remember { PendingIntentHandler.retrieveProviderGetCredentialRequest(intent) }
         val option = request?.credentialOptions?.filterIsInstance<GetPublicKeyCredentialOption>()?.firstOrNull()
-        val credentialId = intent.getStringExtra(EXTRA_CREDENTIAL_ID)
+        // Null when TAZ was locked as the passkeys were listed: no names were shown, so pick now.
+        var credentialId by remember { mutableStateOf(intent.getStringExtra(EXTRA_CREDENTIAL_ID)) }
+        var choices by remember { mutableStateOf(emptyList<PasskeyEntity>()) }
         var error by remember { mutableStateOf<String?>(null) }
         // TAZ is unlocked here (the gate asked for the passcode if needed): sign straight away.
-        LaunchedEffect(Unit) {
-            if (request == null || option == null || credentialId == null) {
+        LaunchedEffect(credentialId) {
+            if (request == null || option == null) {
                 failGet("Nothing to sign in with")
                 return@LaunchedEffect
             }
             try {
-                val json = PasskeyRepository.create(applicationContext).authenticate(
-                    credentialId, option.requestJson, originOf(request.callingAppInfo), request.callingAppInfo.packageName, option.clientDataHash
+                val repository = PasskeyRepository.create(applicationContext)
+                val chosen = credentialId ?: run {
+                    val asked = WebAuthn.parseRequest(option.requestJson)
+                    val fitting = if (VaultMode.isDecoy) emptyList() else repository.candidates(asked.rpId, asked.allowCredentialIds)
+                    if (fitting.isEmpty()) throw PasskeyException("There's no passkey for this site in TAZ.")
+                    if (fitting.size > 1) {
+                        choices = fitting
+                        return@LaunchedEffect
+                    }
+                    fitting.single().credentialId
+                }
+                val json = repository.authenticate(
+                    chosen, option.requestJson, callerOf(request.callingAppInfo, option.clientDataHash), request.callingAppInfo.packageName
                 )
                 val result = Intent()
                 PendingIntentHandler.setGetCredentialResponse(result, GetCredentialResponse(PublicKeyCredential(json)))
@@ -159,7 +176,17 @@ class PasskeyActivity : FragmentActivity() {
         }
         Centered {
             val message = error
-            if (message == null) CircularProgressIndicator() else {
+            if (message == null && credentialId == null && choices.isNotEmpty()) {
+                Text("Sign in with", style = MaterialTheme.typography.headlineSmall)
+                choices.forEach { passkey ->
+                    OutlinedButton(
+                        onClick = { credentialId = passkey.credentialId },
+                        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().heightIn(min = 52.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text(passkey.userName.ifBlank { passkey.userDisplayName.ifBlank { passkey.rpId } }) }
+                }
+                TextButton(onClick = { failGet("Cancelled") }) { Text("Cancel") }
+            } else if (message == null) CircularProgressIndicator() else {
                 Text(message, textAlign = TextAlign.Center)
                 TextButton(onClick = { failGet(message) }) { Text("Close") }
             }
@@ -176,13 +203,19 @@ class PasskeyActivity : FragmentActivity() {
     }
 
     /**
-     * The origin to put in the client data. Browsers send their own client data hash (then the
-     * origin is not used); for an app it is "android:apk-key-hash:" + the SHA-256 of its signing
-     * certificate, which the website checks against the apps it trusts.
+     * Who is asking. A browser speaks for the website it shows, and only a browser TAZ knows is
+     * believed. Any other app speaks for itself: "android:apk-key-hash:" + the SHA-256 of its
+     * signing certificate, which the website checks against the apps it trusts.
      */
-    private fun originOf(info: CallingAppInfo): String {
+    private fun callerOf(info: CallingAppInfo, clientDataHash: ByteArray?): PasskeyCaller {
         val signer = info.signingInfo.apkContentsSigners.firstOrNull()?.toByteArray() ?: ByteArray(0)
-        return "android:apk-key-hash:" + B64.url(MessageDigest.getInstance("SHA-256").digest(signer))
+        val app = "android:apk-key-hash:" + B64.url(MessageDigest.getInstance("SHA-256").digest(signer))
+        val site = if (!info.isOriginPopulated()) null else try {
+            info.getOrigin(KnownBrowsers.credentialsJson)
+        } catch (e: IllegalStateException) {
+            null // it claims a website but isn't on the list
+        }
+        return PasskeyCaller.of(claimsWebsite = info.isOriginPopulated(), website = site, app = app, clientDataHash = clientDataHash)
     }
 
     private fun failCreate(message: String) {

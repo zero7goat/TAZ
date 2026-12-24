@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -46,6 +45,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.zero7goat.taz.ui.theme.AccentButton
 import com.zero7goat.taz.core.tags.Tag
 import com.zero7goat.taz.core.tags.TagNames
 import kotlinx.coroutines.launch
@@ -197,7 +197,7 @@ fun TagPickerSheet(
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
                 )
-                Button(onClick = { onDone(selected) }) { Text("Done") }
+                AccentButton(onClick = { onDone(selected) }) { Text("Done") }
             }
             Spacer(Modifier.size(12.dp))
             SearchField(state = query, hint = "Search or create a tag")

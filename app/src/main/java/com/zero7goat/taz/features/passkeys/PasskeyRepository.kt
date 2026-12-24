@@ -15,16 +15,30 @@ import kotlinx.coroutines.withContext
 class PasskeyException(message: String) : Exception(message)
 
 /**
+ * For whom a passkey is made or used. [clientDataHash] is what the signature will vouch for: whoever
+ * picks it can sign in to any site, so it is only taken from a browser TAZ knows. For everyone
+ * else it is dropped and TAZ writes the client data itself, naming the app that really asked.
+ */
+class PasskeyCaller private constructor(val origin: String, val clientDataHash: ByteArray?) {
+    companion object {
+        /** [website]: the site a known browser speaks for, or null when it isn't a known browser. */
+        fun of(claimsWebsite: Boolean, website: String?, app: String, clientDataHash: ByteArray?): PasskeyCaller = when {
+            !claimsWebsite -> PasskeyCaller(app, null)
+            website != null -> PasskeyCaller(website.trimEnd('/'), clientDataHash)
+            else -> throw PasskeyException("TAZ doesn't know this browser, so it won't use passkeys in it.")
+        }
+    }
+}
+
+/**
  * Creates passkeys and signs in with them. Private keys are generated here, encrypted with the
  * Keystore key straight away, and decrypted only for the moment a signature is made.
  *
- * [origin] is the web origin from a browser, or "android:apk-key-hash:…" for an app.
- * [clientDataHash] is given by browsers that build the client data themselves; otherwise TAZ
- * builds it from [origin].
+ * The [PasskeyCaller] says for whom, and whether a ready-made client data hash may be signed.
  */
 class PasskeyRepository(private val dao: PasskeyDao, private val cipher: FieldCipher, private val now: () -> Long = { System.currentTimeMillis() }) {
 
-    suspend fun create(requestJson: String, origin: String, packageName: String?, clientDataHash: ByteArray?): String = withContext(Dispatchers.Default) {
+    suspend fun create(requestJson: String, caller: PasskeyCaller, packageName: String?): String = withContext(Dispatchers.Default) {
         val options = try {
             WebAuthn.parseCreation(requestJson)
         } catch (e: Exception) {
@@ -40,7 +54,7 @@ class PasskeyRepository(private val dao: PasskeyDao, private val cipher: FieldCi
         val publicKey = keys.public as ECPublicKey
         val cose = WebAuthn.coseKey(publicKey)
         val authData = WebAuthn.authenticatorData(options.rpId, 0, credentialId, cose)
-        val clientData = if (clientDataHash == null) WebAuthn.clientDataJson("webauthn.create", options.challenge, origin, packageName) else null
+        val clientData = if (caller.clientDataHash == null) WebAuthn.clientDataJson("webauthn.create", options.challenge, caller.origin, packageName) else null
         val pkcs8 = keys.private.encoded
         try {
             dao.upsert(
@@ -64,7 +78,7 @@ class PasskeyRepository(private val dao: PasskeyDao, private val cipher: FieldCi
     }
 
     /** Signs the request with the passkey [credentialId] (Base64url). */
-    suspend fun authenticate(credentialId: String, requestJson: String, origin: String, packageName: String?, clientDataHash: ByteArray?): String =
+    suspend fun authenticate(credentialId: String, requestJson: String, caller: PasskeyCaller, packageName: String?): String =
         withContext(Dispatchers.Default) {
             val passkey = dao.byCredentialId(credentialId) ?: throw PasskeyException("This passkey is no longer in TAZ.")
             val options = try {
@@ -75,8 +89,8 @@ class PasskeyRepository(private val dao: PasskeyDao, private val cipher: FieldCi
             if (options.rpId.isNotBlank() && options.rpId != passkey.rpId) throw PasskeyException("This passkey belongs to another site.")
             val count = passkey.signCount + 1
             val authData = WebAuthn.authenticatorData(passkey.rpId, count)
-            val clientData = if (clientDataHash == null) WebAuthn.clientDataJson("webauthn.get", options.challenge, origin, packageName) else null
-            val hash = clientDataHash ?: WebAuthn.sha256(requireNotNull(clientData))
+            val clientData = if (caller.clientDataHash == null) WebAuthn.clientDataJson("webauthn.get", options.challenge, caller.origin, packageName) else null
+            val hash = caller.clientDataHash ?: WebAuthn.sha256(requireNotNull(clientData))
             val pkcs8 = Base64.getDecoder().decode(cipher.decrypt(passkey.privateKeyCipher, aad(passkey.id)))
             val signature = try {
                 WebAuthn.sign(WebAuthn.privateKeyFrom(pkcs8), authData, hash)

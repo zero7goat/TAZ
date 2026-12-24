@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -35,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
+import com.zero7goat.taz.ui.theme.AccentButton
 import com.zero7goat.taz.core.database.TazDatabase
 import com.zero7goat.taz.core.storage.FileAccess
 import com.zero7goat.taz.core.storage.VaultFileStore
@@ -68,7 +68,7 @@ class SaveToTazActivity : LockedActivity() {
             else -> emptyList()
         }
         // Only documents another app offers; never a path, which could name TAZ's own private files.
-        files = shared.filter { it.scheme == "content" && it.authority != "$packageName.fileprovider" }.distinct()
+        files = shared.filter { it.scheme == "content" && it.authority?.substringAfterLast('@')?.startsWith(packageName) == false }.distinct()
         if (shared.isEmpty()) {
             text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(MAX_TEXT).orEmpty()
             subject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString()?.lines()?.firstOrNull()?.take(200).orEmpty()
@@ -104,7 +104,7 @@ class SaveToTazActivity : LockedActivity() {
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = ::finish, enabled = !saving) { Text("Cancel") }
-                Button(onClick = { save(title) }, enabled = !saving) {
+                AccentButton(onClick = { save(title) }, enabled = !saving) {
                     Text(when (files.size) { 0 -> "Save as note"; 1 -> "Save file"; else -> "Save ${files.size} files" })
                 }
             }

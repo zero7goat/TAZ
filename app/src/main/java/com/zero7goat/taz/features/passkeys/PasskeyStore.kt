@@ -9,8 +9,8 @@ import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 /**
- * A passkey made by TAZ. [rpId] (the website, like "example.com") and [userName] are plain so the
- * right passkeys can be offered; the private key exists only as Keystore ciphertext
+ * A passkey made by TAZ. The website and account names are encrypted too (3.0, see
+ * SealedNames); the private key exists only as Keystore ciphertext
  * ([privateKeyCipher], associated data "taz.passkey.v1|id|key").
  */
 @Entity(tableName = "passkeys", indices = [Index(value = ["credentialId"], unique = true), Index(value = ["rpId"])])

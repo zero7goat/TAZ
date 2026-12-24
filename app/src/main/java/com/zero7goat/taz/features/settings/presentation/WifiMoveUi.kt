@@ -20,7 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
@@ -50,6 +49,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.zero7goat.taz.ui.theme.AccentButton
 import com.zero7goat.taz.core.AppContainer
 import com.zero7goat.taz.core.backup.BackupError
 import com.zero7goat.taz.core.backup.BackupException
@@ -332,7 +332,7 @@ fun MoveToNewPhone(onUseFile: () -> Unit, onDismiss: () -> Unit) {
                             "Install TAZ on both and connect them to the same Wi-Fi or hotspot.",
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    Button(onClick = { withNetwork { if (hasPasscode) step = MoveStep.OLD_PASSCODE else model.send() } }, modifier = Modifier.fillMaxWidth()) { Text("This is my old phone") }
+                    AccentButton(onClick = { withNetwork { if (hasPasscode) step = MoveStep.OLD_PASSCODE else model.send() } }, modifier = Modifier.fillMaxWidth()) { Text("This is my old phone") }
                     OutlinedButton(onClick = { withNetwork { step = MoveStep.NEW_CONFIRM } }, modifier = Modifier.fillMaxWidth()) { Text("This is my new phone") }
                     note?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }

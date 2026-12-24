@@ -250,6 +250,7 @@ class AppLockManager(
                     is PasscodeStore.Loaded.Present -> {
                         if (PasscodeHasher.matches(passcode, loaded.salt, loaded.iterations, loaded.hash)) {
                             store.writeFailures(0, 0L)
+                            if (loaded.iterations < PasscodeHasher.DEFAULT_ITERATIONS) strengthen(passcode, store::strengthen)
                             UnlockResult.Success
                         } else if (matchesDuress(passcode)) {
                             store.writeFailures(0, 0L)
@@ -283,7 +284,26 @@ class AppLockManager(
 
     private suspend fun matchesDuress(passcode: CharArray): Boolean {
         val duress = store.loadDuress() as? PasscodeStore.Loaded.Present ?: return false
-        return PasscodeHasher.matches(passcode, duress.salt, duress.iterations, duress.hash)
+        val matches = PasscodeHasher.matches(passcode, duress.salt, duress.iterations, duress.hash)
+        if (matches && duress.iterations < PasscodeHasher.DEFAULT_ITERATIONS) strengthen(passcode, store::saveDuress)
+        return matches
+    }
+
+    /** Saves the same passcode again with today's number of rounds. If that fails, the old one keeps working. */
+    private suspend fun strengthen(passcode: CharArray, save: suspend (ByteArray, Int, ByteArray) -> Unit) {
+        try {
+            val salt = PasscodeHasher.newSalt()
+            val hash = PasscodeHasher.hash(passcode, salt)
+            try {
+                save(salt, PasscodeHasher.DEFAULT_ITERATIONS, hash)
+            } finally {
+                hash.fill(0)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Tried again at the next unlock.
+        }
     }
 
     // ---------- duress passcode ----------

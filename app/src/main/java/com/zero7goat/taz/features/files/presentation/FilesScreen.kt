@@ -3,7 +3,6 @@ package com.zero7goat.taz.features.files.presentation
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -12,7 +11,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -38,11 +36,9 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,6 +65,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.zero7goat.taz.core.ui.SortViewSheet
+import com.zero7goat.taz.core.ui.SegmentRow
+import com.zero7goat.taz.core.ui.Segment
+import com.zero7goat.taz.core.ui.PanelSwitch
+import com.zero7goat.taz.core.ui.PanelPick
+import com.zero7goat.taz.core.ui.LayoutSegments
+import com.zero7goat.taz.core.ui.GroupLabel
+import com.zero7goat.taz.core.ui.CardLine
+import com.zero7goat.taz.core.ui.CardGroup
 import com.zero7goat.taz.core.settings.ListPage
 import com.zero7goat.taz.core.settings.ViewOptions
 import com.zero7goat.taz.core.settings.ViewPrefs
@@ -85,7 +90,6 @@ import com.zero7goat.taz.core.ui.FolderDialog
 import com.zero7goat.taz.core.ui.FolderDialogs
 import com.zero7goat.taz.core.ui.FolderPickerSheet
 import com.zero7goat.taz.core.ui.LocalSnackbar
-import com.zero7goat.taz.core.ui.PageOptionsSheet
 import com.zero7goat.taz.core.ui.PageContent
 import com.zero7goat.taz.core.ui.PageRow
 import com.zero7goat.taz.core.ui.PageSearch
@@ -101,12 +105,6 @@ import com.zero7goat.taz.core.ui.RowStatusIcon
 import com.zero7goat.taz.core.ui.SelectionAction
 import com.zero7goat.taz.core.ui.SelectionBottomBar
 import com.zero7goat.taz.core.ui.SelectionMark
-import com.zero7goat.taz.core.ui.SheetChoice
-import com.zero7goat.taz.core.ui.SheetDivider
-import com.zero7goat.taz.core.ui.SheetDone
-import com.zero7goat.taz.core.ui.SheetLabel
-import com.zero7goat.taz.core.ui.SheetLayoutChoice
-import com.zero7goat.taz.core.ui.SheetSwitch
 import com.zero7goat.taz.core.ui.TagChipLine
 import com.zero7goat.taz.core.ui.PlusButton
 import com.zero7goat.taz.core.ui.TazIcons
@@ -121,6 +119,7 @@ import com.zero7goat.taz.features.files.data.FileEntity
 import com.zero7goat.taz.features.files.domain.DateFilter
 import com.zero7goat.taz.features.files.domain.FileCategory
 import com.zero7goat.taz.features.files.domain.FileSort
+import com.zero7goat.taz.features.files.domain.FileSortBy
 import com.zero7goat.taz.features.files.domain.SizeFilter
 import com.zero7goat.taz.features.files.domain.formatFileSize
 import com.zero7goat.taz.features.tags.BulkTagSheet
@@ -326,8 +325,8 @@ fun FilesScreen(
                             !state.isBrowsing -> EmptyState(
                                 icon = TazIcons.Search,
                                 title = "No matching files",
-                                message = "Search looks at names, keywords, folder names and the words inside files. Try other words or turn off the filters.",
-                                actionLabel = "Clear search",
+                                message = if (searchState.text.isEmpty()) "Nothing here fits the filters." else "Search looks at names, keywords, folder names and the words inside files. Try other words or turn off the filters.",
+                                actionLabel = if (searchState.text.isEmpty()) "Turn off filters" else "Clear search",
                                 onAction = {
                                     searchState.replaceAllText("")
                                     viewModel.setFavoritesOnly(false)
@@ -429,43 +428,38 @@ fun FilesScreen(
     }
 
     if (showOptions) {
-        PageOptionsSheet(onDismiss = { showOptions = false }) {
-            SheetLabel("Show")
-            SheetSwitch("Favorites only", query.favoritesOnly, viewModel::setFavoritesOnly, icon = TazIcons.Star)
-            SheetSwitch("Tags in the list", options.showTags, { on -> scope.launch { viewPrefs.setShowTags(ListPage.FILES, on) } }, icon = TazIcons.Tag)
-            SheetLabel("Type")
-            ChipLine {
-                FilterChip(selected = query.typeFilter == null, onClick = { viewModel.setTypeFilter(null) }, label = { Text("Any") })
-                FileCategory.entries.forEach { category ->
-                    FilterChip(selected = query.typeFilter == category, onClick = { viewModel.setTypeFilter(category) }, label = { Text(category.label) })
-                }
-            }
-            SheetLabel("Size")
-            ChipLine {
-                SizeFilter.entries.forEach { filter ->
-                    FilterChip(selected = query.sizeFilter == filter, onClick = { viewModel.setSizeFilter(filter) }, label = { Text(filter.label) })
-                }
-            }
-            SheetLabel("Date added")
-            ChipLine {
-                DateFilter.entries.forEach { filter ->
-                    FilterChip(selected = query.dateFilter == filter, onClick = { viewModel.setDateFilter(filter) }, label = { Text(filter.label) })
-                }
-            }
-            SheetDivider()
-            SheetLabel("Sort by")
-            FileSort.entries.forEach { sort ->
-                SheetChoice(sort.label, query.sort == sort) { scope.launch { viewPrefs.setSort(ListPage.FILES, sort.name) } }
-            }
-            SheetDivider()
-            SheetLayoutChoice(options.grid) { grid -> scope.launch { viewPrefs.setGrid(ListPage.FILES, grid) } }
-            SheetDone(onClick = { showOptions = false }) {
-                TextButton(onClick = {
+        SortViewSheet(
+            onDismiss = { showOptions = false },
+            onReset = if (activeFilters.isEmpty()) null else {
+                {
                     viewModel.setFavoritesOnly(false)
                     viewModel.setTypeFilter(null)
                     viewModel.setSizeFilter(SizeFilter.ANY)
                     viewModel.setDateFilter(DateFilter.ANY)
-                }) { Text("Clear filters") }
+                }
+            }
+        ) {
+            GroupLabel("View")
+            LayoutSegments(options.grid) { grid -> scope.launch { viewPrefs.setGrid(ListPage.FILES, grid) } }
+            GroupLabel("Sort by")
+            val sortBy = { sort: FileSort -> scope.launch { viewPrefs.setSort(ListPage.FILES, sort.name) }; Unit }
+            SegmentRow(FileSortBy.entries.map { Segment(it, it.label) }, query.sort.by) { sortBy(it.orders.first()) }
+            if (query.sort.by.orders.size > 1) {
+                CardGroup(Modifier.padding(top = 8.dp)) {
+                    PanelPick("Order", query.sort.by.orders.map { it to it.order }, query.sort, sortBy)
+                }
+            }
+            GroupLabel("Show")
+            CardGroup {
+                PanelPick("Type", listOf<Pair<FileCategory?, String>>(null to "All") + FileCategory.entries.map { it to it.label }, query.typeFilter, viewModel::setTypeFilter)
+                CardLine()
+                PanelPick("Size", SizeFilter.entries.map { it to it.label }, query.sizeFilter, viewModel::setSizeFilter)
+                CardLine()
+                PanelPick("Added", DateFilter.entries.map { it to it.label }, query.dateFilter, viewModel::setDateFilter)
+                CardLine()
+                PanelSwitch("Only favorites", query.favoritesOnly, viewModel::setFavoritesOnly)
+                CardLine()
+                PanelSwitch("Tags under each file", options.showTags) { on -> scope.launch { viewPrefs.setShowTags(ListPage.FILES, on) } }
             }
         }
     }
@@ -534,15 +528,6 @@ fun FilesScreen(
 }
 
 private fun countLabel(count: Int) = if (count == 1) "1 file" else "$count files"
-
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-private fun ChipLine(content: @Composable () -> Unit) {
-    androidx.compose.foundation.layout.FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) { content() }
-}
 
 private val BadgeShape = RoundedCornerShape(12.dp)
 private val TileShape = RoundedCornerShape(14.dp)

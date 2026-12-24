@@ -1,18 +1,14 @@
 package com.zero7goat.taz.features.settings.presentation
 
 import android.text.format.DateUtils
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
@@ -20,7 +16,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,7 +23,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -36,8 +30,6 @@ import com.zero7goat.taz.core.security.CheckupItem
 import com.zero7goat.taz.core.security.UnlockEvent
 import com.zero7goat.taz.features.passwords.presentation.RevealButton
 import com.zero7goat.taz.core.ui.TazIcons
-import com.zero7goat.taz.ui.theme.Accent
-import com.zero7goat.taz.ui.theme.LocalDarkTheme
 
 /** What protects the vault right now. Tapping a line opens its setting. */
 @Composable
@@ -124,33 +116,5 @@ internal fun TestBackupDialog(passphrase: TextFieldState, onTest: () -> Unit, on
         },
         confirmButton = { TextButton(onClick = onTest, enabled = passphrase.text.isNotEmpty()) { Text("Test") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
-
-/** Accent colours, each shown as itself. An empty key is the standard black and white. */
-@Composable
-internal fun AccentDialog(selected: String, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
-    val dark = LocalDarkTheme.current
-    val options = listOf(Triple("", "Black and white", if (dark) androidx.compose.ui.graphics.Color(0xFFF2F2F2) else androidx.compose.ui.graphics.Color(0xFF111111))) +
-        Accent.entries.map { Triple(it.key, it.label, if (dark) it.onDark else it.onLight) }
-    val current = Accent.fromKey(selected)?.key.orEmpty()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Accent colour") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                options.forEach { (key, label, color) ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onSelect(key) }.heightIn(min = 48.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        RadioButton(selected = key == current, onClick = { onSelect(key) })
-                        Box(Modifier.size(22.dp).background(color, CircleShape))
-                        Text(label, style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
 }

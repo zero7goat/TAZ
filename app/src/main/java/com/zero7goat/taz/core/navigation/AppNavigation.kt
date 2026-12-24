@@ -52,6 +52,11 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.zero7goat.taz.core.AppShortcuts
@@ -585,6 +590,7 @@ private fun ContentFrame(ownMessages: Boolean = true, content: @Composable () ->
 
 @Composable
 private fun TazBottomBar(current: Route, onSelect: (Route) -> Unit) {
+        val brush = com.zero7goat.taz.ui.theme.LocalAccentBrush.current
         NavigationBar(
             containerColor = MaterialTheme.colorScheme.surface,
             tonalElevation = 0.dp
@@ -593,12 +599,25 @@ private fun TazBottomBar(current: Route, onSelect: (Route) -> Unit) {
                 NavigationBarItem(
                     selected = destination.route == current,
                     onClick = { onSelect(destination.route) },
-                    icon = { Icon(imageVector = destination.icon, contentDescription = null) },
+                    icon = {
+                        val gradient = brush.takeIf { destination.route == current }
+                        Icon(
+                            imageVector = destination.icon,
+                            contentDescription = null,
+                            // The pill behind the icon, a little larger than the icon itself.
+                            modifier = if (gradient == null) Modifier else Modifier.drawBehind {
+                                val pill = Size(56.dp.toPx(), 32.dp.toPx())
+                                translate((size.width - pill.width) / 2, (size.height - pill.height) / 2) {
+                                    drawRoundRect(gradient, size = pill, cornerRadius = CornerRadius(pill.height / 2))
+                                }
+                            }
+                        )
+                    },
                     label = { Text(destination.label) },
                     colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
-                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedIconColor = if (brush != null) Color.White else MaterialTheme.colorScheme.primary,
                         selectedTextColor = MaterialTheme.colorScheme.primary,
-                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                        indicatorColor = if (brush != null) Color.Transparent else MaterialTheme.colorScheme.primaryContainer
                     ),
                     alwaysShowLabel = true
                 )

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -49,6 +48,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.zero7goat.taz.ui.theme.AccentButton
 import com.zero7goat.taz.core.storage.FileAccess
 import com.zero7goat.taz.core.storage.VaultFileStore
 import com.zero7goat.taz.core.storage.VaultPaths
@@ -262,7 +262,7 @@ fun VoiceRecorderDialog(onCaptured: (File) -> Unit, onDismiss: () -> Unit) {
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { discard(); onDismiss() }) { Text("Discard", color = MaterialTheme.colorScheme.error) }
-                        Button(onClick = { confirmDiscard = false }) { Text("Keep it") }
+                        AccentButton(onClick = { confirmDiscard = false }) { Text("Keep it") }
                     }
                 } else when (step) {
                     VoiceStep.READY -> {
@@ -281,7 +281,7 @@ fun VoiceRecorderDialog(onCaptured: (File) -> Unit, onDismiss: () -> Unit) {
                                 Icon(if (recording) TazIcons.Pause else TazIcons.Mic, contentDescription = null, modifier = Modifier.size(20.dp))
                                 Text(if (recording) "Pause" else "Go on", modifier = Modifier.padding(start = 8.dp))
                             }
-                            Button(onClick = { review() }) {
+                            AccentButton(onClick = { review() }) {
                                 Icon(TazIcons.Check, contentDescription = null, modifier = Modifier.size(20.dp))
                                 Text("Done", modifier = Modifier.padding(start = 8.dp))
                             }
@@ -310,7 +310,7 @@ fun VoiceRecorderDialog(onCaptured: (File) -> Unit, onDismiss: () -> Unit) {
                         Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = { leave() }) { Text("Discard") }
                             Spacer(Modifier.weight(1f))
-                            Button(onClick = { save() }) { Text("Save") }
+                            AccentButton(onClick = { save() }) { Text("Save") }
                         }
                     }
                 }

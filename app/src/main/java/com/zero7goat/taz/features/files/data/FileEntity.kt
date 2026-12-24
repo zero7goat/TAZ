@@ -14,7 +14,7 @@ import com.zero7goat.taz.core.database.FolderEntity
  * [originalName] is the name the file had when imported; [displayName] is what the user sees and
  * can rename. [keywords] holds normalized keywords separated by commas. [createdAt] is when the
  * file was added to TAZ and [updatedAt] when its details were last edited. If the folder is
- * deleted the file is kept and moves to the top level. The stored copy is not encrypted.
+ * deleted the file is kept and moves to the top level. Names, keywords and descriptions are encrypted (3.0, see SealedNames).
  */
 @Entity(
     tableName = "files",

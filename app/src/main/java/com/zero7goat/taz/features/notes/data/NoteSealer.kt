@@ -25,7 +25,9 @@ object NoteSealer {
         val database = TazDatabase.getInstance(app)
         // Remembers, across restarts, that plain text may still sit in freed parts of the database file.
         val leftovers = File(VaultPaths.root(app), ".compact-notes")
-        if (sealTexts(database) { leftovers.createNewFile() }) leftovers.createNewFile()
+        val notes = sealTexts(database) { leftovers.createNewFile() }
+        val names = com.zero7goat.taz.core.database.NameSealer.run(database) { leftovers.createNewFile() }
+        if (notes || names) leftovers.createNewFile()
         if (leftovers.exists()) try {
             val db = database.openHelper.writableDatabase
             db.execSQL("VACUUM")

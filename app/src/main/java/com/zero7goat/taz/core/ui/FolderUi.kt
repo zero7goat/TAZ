@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -54,6 +53,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.zero7goat.taz.ui.theme.AccentButton
 import com.zero7goat.taz.core.AppContainer
 import com.zero7goat.taz.core.database.FolderAccess
 import com.zero7goat.taz.core.database.FolderEntity
@@ -342,7 +342,7 @@ fun FolderPickerSheet(
             ) {
                 TextButton(onClick = { dismissThen(onDismiss) }) { Text("Cancel") }
                 Spacer(Modifier.weight(1f))
-                Button(onClick = { dismissThen { onMove(browsing) } }, enabled = !unchanged) {
+                AccentButton(onClick = { dismissThen { onMove(browsing) } }, enabled = !unchanged) {
                     Text(
                         text = if (unchanged) "Already here" else "Move to $destinationLabel",
                         maxLines = 1,

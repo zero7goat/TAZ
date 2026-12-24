@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.zero7goat.taz.ui.theme.AccentButton
 import com.zero7goat.taz.core.ui.CardPanel
 import com.zero7goat.taz.core.ui.CardPlace
 import com.zero7goat.taz.core.ui.PageSpacing
@@ -105,7 +105,7 @@ fun JournalScreen(viewModel: NotesViewModel, onOpenNote: (String) -> Unit, onClo
                 }
                 Spacer(Modifier.height(16.dp))
                 if (month == YearMonth.from(today)) {
-                    Button(onClick = { open(today) }, modifier = Modifier.fillMaxWidth()) {
+                    AccentButton(onClick = { open(today) }, modifier = Modifier.fillMaxWidth()) {
                         Text(if (today in written) "Open today's entry" else "Write today's entry")
                     }
                     Spacer(Modifier.height(16.dp))

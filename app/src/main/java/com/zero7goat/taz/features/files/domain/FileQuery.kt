@@ -9,14 +9,22 @@ import java.time.ZoneId
 private const val MB = 1024L * 1024L
 private const val DAY_MS = 24L * 60L * 60L * 1000L
 
-enum class FileSort(val label: String) {
-    NAME_ASC("Name (A to Z)"),
-    NAME_DESC("Name (Z to A)"),
-    ADDED_NEWEST("Date added (newest first)"),
-    ADDED_OLDEST("Date added (oldest first)"),
-    SIZE_LARGEST("Size (largest first)"),
-    SIZE_SMALLEST("Size (smallest first)"),
-    TYPE("Type")
+enum class FileSort(val by: FileSortBy, val order: String) {
+    // The names are stored: do not rename them.
+    NAME_ASC(FileSortBy.NAME, "A to Z"),
+    NAME_DESC(FileSortBy.NAME, "Z to A"),
+    ADDED_NEWEST(FileSortBy.ADDED, "Newest first"),
+    ADDED_OLDEST(FileSortBy.ADDED, "Oldest first"),
+    SIZE_LARGEST(FileSortBy.SIZE, "Largest first"),
+    SIZE_SMALLEST(FileSortBy.SIZE, "Smallest first"),
+    TYPE(FileSortBy.TYPE, "By type")
+}
+
+/** What files are sorted by; most can go in two directions, the usual one first. */
+enum class FileSortBy(val label: String) {
+    NAME("Name"), ADDED("Added"), SIZE("Size"), TYPE("Type");
+
+    val orders: List<FileSort> get() = FileSort.entries.filter { it.by == this }
 }
 
 enum class SizeFilter(val label: String) {

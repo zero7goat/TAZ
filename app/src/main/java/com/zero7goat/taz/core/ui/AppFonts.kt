@@ -1,8 +1,12 @@
+@file:OptIn(ExperimentalTextApi::class)
+
 package com.zero7goat.taz.core.ui
 
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import com.zero7goat.taz.R
 import com.zero7goat.taz.core.settings.DEFAULT_FONT_KEY
@@ -10,7 +14,7 @@ import com.zero7goat.taz.core.settings.DEFAULT_FONT_KEY
 /**
  * The fonts TAZ can use. Every font file is bundled in the app (res/font), so nothing is ever
  * downloaded. Licenses are in assets/licenses/fonts.txt. Adding a font means adding its files to
- * res/font and one entry here.
+ * res/font and one entry here. A stored key that is no longer offered falls back to the system font.
  */
 object AppFonts {
 
@@ -22,27 +26,26 @@ object AppFonts {
         Font(R.font.poppins_italic, FontWeight.Normal, FontStyle.Italic)
     )
 
-    private val liberationSerif = FontFamily(
-        Font(R.font.liberation_serif_regular, FontWeight.Normal),
-        Font(R.font.liberation_serif_bold, FontWeight.Bold),
-        Font(R.font.liberation_serif_italic, FontWeight.Normal, FontStyle.Italic)
-    )
-
-    private val dejavuMono = FontFamily(
-        Font(R.font.dejavu_sans_mono_regular, FontWeight.Normal),
-        Font(R.font.dejavu_sans_mono_bold, FontWeight.Bold),
-        Font(R.font.dejavu_sans_mono_oblique, FontWeight.Normal, FontStyle.Italic)
-    )
+    /** One file holds every weight of these fonts. */
+    private fun variable(upright: Int, italic: Int): FontFamily {
+        fun font(file: Int, weight: FontWeight, style: FontStyle) =
+            Font(file, weight, style, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
+        return FontFamily(
+            listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { font(upright, it, FontStyle.Normal) } +
+                listOf(FontWeight.Normal, FontWeight.Bold).map { font(italic, it, FontStyle.Italic) }
+        )
+    }
 
     val options: List<Option> = listOf(
         Option(DEFAULT_FONT_KEY, "System default", FontFamily.Default),
+        Option("figtree", "Figtree", variable(R.font.figtree, R.font.figtree_italic)),
+        Option("nunito", "Nunito", variable(R.font.nunito, R.font.nunito_italic)),
         Option("poppins", "Poppins", poppins),
-        Option("liberation_serif", "Liberation Serif", liberationSerif),
-        Option("dejavu_mono", "DejaVu Sans Mono", dejavuMono)
+        Option("lora", "Lora", variable(R.font.lora, R.font.lora_italic))
     )
 
-    /** The bundled monospace font, for code and text files whatever the app font is. */
-    val monospace: FontFamily get() = dejavuMono
+    /** For code, text files and passwords, whatever the app font is. */
+    val monospace: FontFamily get() = FontFamily.Monospace
 
     fun familyFor(key: String): FontFamily = options.firstOrNull { it.key == key }?.family ?: FontFamily.Default
 

@@ -87,6 +87,10 @@ class AutofillVault(context: Context) {
         database.appLinkDao().upsert(AppLinkEntity(packageName, credentialId, System.currentTimeMillis()))
     }
 
+    /** The logins filled in the app [packageName] before. */
+    suspend fun usedIn(packageName: String): Set<String> =
+        if (packageName.isBlank()) emptySet() else database.appLinkDao().credentialIdsFor(packageName).toSet()
+
     suspend fun detail(id: String): CredentialDetail? = (repository.getDetail(id) as? DetailResult.Found)?.detail
 }
 
@@ -225,6 +229,7 @@ object AutofillDatasets {
             putParcelableArrayListExtra(AutofillPickerActivity.EXTRA_NEW_IDS, ArrayList(form.newPasswordIds))
             putParcelableArrayListExtra(AutofillPickerActivity.EXTRA_OTP_IDS, ArrayList(form.otpIds))
             putExtra(AutofillPickerActivity.EXTRA_WEB_DOMAIN, form.webDomain)
+            putExtra(AutofillPickerActivity.EXTRA_WEB_SCHEME, form.webScheme)
             putExtra(AutofillPickerActivity.EXTRA_PACKAGE, form.packageName)
             putExtra(AutofillPickerActivity.EXTRA_CREDENTIAL_ID, credentialId)
             putExtra(AutofillPickerActivity.EXTRA_MODE, mode.name)

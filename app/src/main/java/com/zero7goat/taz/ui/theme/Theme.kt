@@ -176,7 +176,8 @@ fun TAZTheme(
     }
     val typography = remember(fontFamily) { tazTypography(fontFamily) }
 
-    CompositionLocalProvider(LocalDarkTheme provides isDark) {
+    val brush = if (dynamicColor && android.os.Build.VERSION.SDK_INT >= 31) null else Accent.fromKey(accent)?.brush
+    CompositionLocalProvider(LocalDarkTheme provides isDark, LocalAccentBrush provides brush) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = typography,

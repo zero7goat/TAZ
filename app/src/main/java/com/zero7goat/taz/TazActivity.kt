@@ -69,8 +69,13 @@ class TazActivity : FragmentActivity() {
                 // Left for the next start; the restore journal stays in place.
             }
             // Decrypted viewing copies never outlive a session.
-            FileAccess.clearViewCache(applicationContext)
-            java.io.File(cacheDir, "making").deleteRecursively()
+            try {
+                com.zero7goat.taz.core.storage.TempFiles.cleanUpOnce(applicationContext)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Tried again next start.
+            }
             // The same for notes and their pictures from before 2.9.
             try {
                 com.zero7goat.taz.features.notes.data.NoteSealer.run(applicationContext)

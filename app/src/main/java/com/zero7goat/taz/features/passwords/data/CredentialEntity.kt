@@ -10,7 +10,7 @@ import com.zero7goat.taz.core.database.FolderEntity
 /**
  * A saved login (or another kind of entry, see [category]).
  *
- * [serviceName], [websiteUrl] and [domain] are plaintext because search needs them. Username,
+ * [serviceName], [websiteUrl] and [domain] are encrypted too (3.0, see SealedNames). Username,
  * password, notes and custom fields exist only as authenticated ciphertext (see AesGcmFieldCipher
  * for the format). If the folder is deleted the entry is kept and moves to the top level.
  */

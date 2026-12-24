@@ -220,7 +220,7 @@ internal fun PlainFilePage(
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
             if (action != null) {
-                androidx.compose.material3.Button(onClick = action.onClick, modifier = Modifier.padding(top = 24.dp)) {
+                com.zero7goat.taz.ui.theme.AccentButton(onClick = action.onClick, modifier = Modifier.padding(top = 24.dp)) {
                     Icon(action.icon, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(action.label, modifier = Modifier.padding(start = 8.dp))
                 }

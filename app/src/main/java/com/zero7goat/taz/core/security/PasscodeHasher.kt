@@ -14,7 +14,8 @@ import javax.crypto.spec.PBEKeySpec
  */
 object PasscodeHasher {
 
-    const val DEFAULT_ITERATIONS = 200_000
+    /** 200,000 until TAZ 2.9; passcodes saved then are upgraded the next time they are typed. */
+    const val DEFAULT_ITERATIONS = 600_000
     const val SALT_BYTES = 16
     private const val KEY_BITS = 256
     private const val ALGORITHM = "PBKDF2WithHmacSHA256"

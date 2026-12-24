@@ -13,6 +13,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TextField
 import android.app.Activity
+import android.content.pm.PackageManager
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import com.zero7goat.taz.core.security.KnownBrowsers
 import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
@@ -85,7 +89,9 @@ class AutofillPickerActivity : FragmentActivity() {
     private var otpIds: List<AutofillId> = emptyList()
     private var newIds: List<AutofillId> = emptyList()
     private var webDomain: String? = null
+    private var webScheme: String? = null
     private var targetPackage: String = ""
+    private val isBrowser by lazy { KnownBrowsers.isInstalled(applicationContext, targetPackage) }
     private var mode: PickMode = PickMode.LOGIN
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -98,6 +104,7 @@ class AutofillPickerActivity : FragmentActivity() {
         otpIds = IntentCompat.getParcelableArrayListExtra(intent, EXTRA_OTP_IDS, AutofillId::class.java).orEmpty()
         newIds = IntentCompat.getParcelableArrayListExtra(intent, EXTRA_NEW_IDS, AutofillId::class.java).orEmpty()
         webDomain = intent.getStringExtra(EXTRA_WEB_DOMAIN)
+        webScheme = intent.getStringExtra(EXTRA_WEB_SCHEME)
         mode = PickMode.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_MODE) } ?: PickMode.LOGIN
         val webDomain = webDomain
         targetPackage = intent.getStringExtra(EXTRA_PACKAGE).orEmpty()
@@ -146,20 +153,36 @@ class AutofillPickerActivity : FragmentActivity() {
         // A suggestion for one particular login was tapped: fill it straight away (TAZ is unlocked here).
         // A login with its own lock asks for the passcode again before it is filled.
         var gateFor by remember { mutableStateOf<AutofillEntry?>(null) }
-        fun choose(entry: AutofillEntry) {
-            if (entry.isLocked) {
+        var askFor by remember { mutableStateOf<Pair<AutofillEntry, FillWarning>?>(null) }
+        val usedHere by produceState<Set<String>?>(null) { value = vault.usedIn(packageName) }
+        fun choose(entry: AutofillEntry, asked: Boolean = false) {
+            val warning = if (asked) null else FillCheck.warning(
+                entry.domain, webDomain, webScheme, isBrowser, usedHere = entry.id in usedHere.orEmpty(), codeOnly = mode == PickMode.CODE
+            )
+            if (warning != null) {
+                askFor = entry to warning
+            } else if (entry.isLocked) {
                 gateFor = entry
             } else {
                 busy = true
                 scope.launch { onPick(entry.id) }
             }
         }
-        LaunchedEffect(preselected, entries) {
+        LaunchedEffect(preselected, entries, usedHere) {
             val all = entries ?: return@LaunchedEffect
+            if (usedHere == null) return@LaunchedEffect
             if (preselected == null) return@LaunchedEffect
             val entry = all.firstOrNull { it.id == preselected }
             busy = false
             if (entry == null) onClose() else choose(entry)
+        }
+
+        askFor?.let { (entry, warning) ->
+            FillWarningDialog(
+                entry, warning, webDomain,
+                onFill = { askFor = null; choose(entry, asked = true) },
+                onCancel = { askFor = null; if (preselected != null) onClose() }
+            )
         }
 
         val scheme = MaterialTheme.colorScheme
@@ -225,7 +248,7 @@ class AutofillPickerActivity : FragmentActivity() {
                     LaunchedEffect(gate.id) { onPick(gate.id) }
                     Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 }
-            } else if (all == null || busy) {
+            } else if (all == null || usedHere == null || busy) {
                 Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             } else if (all.isEmpty()) {
                 PickerEmpty("No logins yet", "Add one in TAZ, or sign in here and let TAZ save it for you.")
@@ -303,6 +326,43 @@ class AutofillPickerActivity : FragmentActivity() {
                 }
             }
         }
+    }
+
+    @Composable
+    private fun FillWarningDialog(entry: AutofillEntry, warning: FillWarning, webDomain: String?, onFill: () -> Unit, onCancel: () -> Unit) {
+        val app = remember { appName() }
+        AlertDialog(
+            onDismissRequest = onCancel,
+            title = {
+                Text(
+                    when (warning) {
+                        FillWarning.OTHER_SITE -> "This is a different site"
+                        FillWarning.NEW_APP -> "Fill ${entry.serviceName} in $app?"
+                        FillWarning.NOT_ENCRYPTED -> "This page isn't encrypted"
+                    }
+                )
+            },
+            text = {
+                Text(
+                    when (warning) {
+                        FillWarning.OTHER_SITE -> "The login is for ${entry.domain}, but the page is $webDomain. Fake sites often look like the real one."
+                        FillWarning.NEW_APP ->
+                            if (webDomain.isNullOrBlank()) "It's the first time you use this login in this app. Only continue if you trust the app."
+                            else "The app says it shows $webDomain, but TAZ can't check that. Only continue if you trust the app."
+                        FillWarning.NOT_ENCRYPTED -> "Others on the same network could read what you send to $webDomain."
+                    }
+                )
+            },
+            confirmButton = { TextButton(onClick = onFill) { Text(if (warning == FillWarning.NEW_APP) "Fill" else "Fill anyway") } },
+            dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } }
+        )
+    }
+
+    /** The app being filled, with its package name when that is all there is to go by. */
+    private fun appName(): String = try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(targetPackage, 0)).toString()
+    } catch (e: PackageManager.NameNotFoundException) {
+        targetPackage.ifEmpty { "this app" }
     }
 
     /** No box on the page wants a password that exists already. */
@@ -433,8 +493,8 @@ class AutofillPickerActivity : FragmentActivity() {
         }
         val dataset = AutofillDatasets.filled(this, usernameIds, passwordIds, otpIds, detail)
         RecentFills.record(webDomain, targetPackage, detail.id)
-        // Picked for an app: suggest this login there first next time.
-        if (webDomain.isNullOrBlank()) vault.remember(targetPackage, detail.id)
+        // Picked for an app: suggest this login there first next time, and don't ask again.
+        if (!isBrowser) vault.remember(targetPackage, detail.id)
         // No code box on this screen: the next step of many sign-ins is the code, so have it ready.
         if (otpIds.isEmpty()) {
             currentCode(detail)?.let { code ->
@@ -468,6 +528,7 @@ class AutofillPickerActivity : FragmentActivity() {
         const val EXTRA_USERNAME_IDS = "com.zero7goat.taz.autofill.USERNAME_IDS"
         const val EXTRA_PASSWORD_IDS = "com.zero7goat.taz.autofill.PASSWORD_IDS"
         const val EXTRA_WEB_DOMAIN = "com.zero7goat.taz.autofill.WEB_DOMAIN"
+        const val EXTRA_WEB_SCHEME = "com.zero7goat.taz.autofill.WEB_SCHEME"
         const val EXTRA_PACKAGE = "com.zero7goat.taz.autofill.PACKAGE"
         const val EXTRA_CREDENTIAL_ID = "com.zero7goat.taz.autofill.CREDENTIAL_ID"
         const val EXTRA_NEW_IDS = "com.zero7goat.taz.autofill.NEW_IDS"

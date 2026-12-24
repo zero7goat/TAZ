@@ -28,7 +28,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -53,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.zero7goat.taz.ui.theme.AccentButton
 import com.zero7goat.taz.core.ui.TazIcons
 import com.zero7goat.taz.core.ui.TazLogo
 import com.zero7goat.taz.core.update.AppUpdate
@@ -156,7 +156,7 @@ private fun UpToDateView(version: String, onDone: () -> Unit) {
     Title("You're up to date")
     Body("TAZ $version is the newest version.")
     Spacer(Modifier.height(20.dp))
-    Button(onClick = onDone, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) { Text("Done") }
+    AccentButton(onClick = onDone, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) { Text("Done") }
 }
 
 @Composable
@@ -214,7 +214,7 @@ private fun AvailableView(
     Reassurance(TazIcons.Shield, "Your notes, passwords and files stay exactly as they are.")
     Reassurance(TazIcons.Check, "Checked against its published fingerprint and signature before it installs.")
     Spacer(Modifier.height(18.dp))
-    Button(onClick = onUpdate, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) {
+    AccentButton(onClick = onUpdate, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) {
         Icon(TazIcons.Download, null, modifier = Modifier.size(20.dp))
         Spacer(Modifier.size(8.dp))
         Text("Update now")
@@ -265,7 +265,7 @@ private fun ReadyView(version: String, needsPermission: Boolean, onInstall: () -
         Reassurance(TazIcons.Shield, "Your notes, passwords and files stay exactly as they are.")
     }
     Spacer(Modifier.height(18.dp))
-    Button(onClick = onInstall, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) { Text("Install") }
+    AccentButton(onClick = onInstall, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) { Text("Install") }
     TextButton(onClick = onCancel, modifier = Modifier.padding(top = 4.dp)) { Text("Not now") }
 }
 
@@ -278,7 +278,7 @@ private fun FailedView(message: String, onRetry: () -> Unit, onClose: () -> Unit
     Title("Couldn't update")
     Body(message)
     Spacer(Modifier.height(20.dp))
-    Button(onClick = onRetry, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) { Text("Try again") }
+    AccentButton(onClick = onRetry, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) { Text("Try again") }
     TextButton(onClick = onClose, modifier = Modifier.padding(top = 4.dp)) { Text("Close") }
 }
 

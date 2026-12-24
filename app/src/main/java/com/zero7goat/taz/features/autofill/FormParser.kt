@@ -18,7 +18,9 @@ class ParsedForm(
     val newPasswordIds: List<AutofillId>,
     val otpIds: List<AutofillId>,
     val usernameValue: String,
-    val passwordValue: String
+    val passwordValue: String,
+    /** "http" or "https", when the browser says so (Android 9+). */
+    val webScheme: String? = null
 ) {
     val fillableIds: List<AutofillId> get() = usernameIds + passwordIds
     /** Making an account: there is no box for a password that exists already. */
@@ -30,6 +32,8 @@ class ParsedForm(
 
 object FormParser {
 
+    private class Frame(val domain: String, val scheme: String?)
+
     fun parse(structure: AssistStructure): ParsedForm {
         val usernames = mutableListOf<Pair<AutofillId, String>>()
         val passwords = mutableListOf<Triple<AutofillId, String, FieldTraits>>()
@@ -37,15 +41,20 @@ object FormParser {
         // The last plain text box seen before a password box: on many forms that is the username.
         var lastText: Pair<AutofillId, String>? = null
         var guessedUsername: Pair<AutofillId, String>? = null
-        var webDomain: String? = null
+        // A page can hold frames of other sites: a box belongs to the frame it is in.
+        val frames = HashMap<AutofillId, Frame>()
+        var firstFrame: Frame? = null
 
-        fun visit(node: AssistStructure.ViewNode) {
-            if (webDomain == null) node.webDomain?.takeIf { it.isNotBlank() }?.let { webDomain = it }
+        fun visit(node: AssistStructure.ViewNode, outer: Frame?) {
+            val frame = node.webDomain?.takeIf { it.isNotBlank() }
+                ?.let { Frame(it.lowercase().removePrefix("www."), if (android.os.Build.VERSION.SDK_INT >= 28) node.webScheme else null) } ?: outer
+            if (firstFrame == null) firstFrame = frame
             val id = node.autofillId
             if (id != null && node.autofillType == View.AUTOFILL_TYPE_TEXT &&
                 (android.os.Build.VERSION.SDK_INT < 28 || node.importantForAutofill != View.IMPORTANT_FOR_AUTOFILL_NO) &&
                 node.visibility == View.VISIBLE
             ) {
+                if (frame != null) frames[id] = frame
                 val html = node.htmlInfo
                 val attrs = html?.attributes.orEmpty().associate { (it.first ?: "").lowercase() to (it.second ?: "") }
                 val traits = FieldTraits(
@@ -69,19 +78,27 @@ object FormParser {
                     FieldKind.OTHER -> if (FieldClassifier.isPlainTextInput(traits)) lastText = id to value
                 }
             }
-            for (i in 0 until node.childCount) visit(node.getChildAt(i))
+            for (i in 0 until node.childCount) visit(node.getChildAt(i), frame)
         }
 
-        for (i in 0 until structure.windowNodeCount) visit(structure.getWindowNodeAt(i).rootViewNode)
+        for (i in 0 until structure.windowNodeCount) visit(structure.getWindowNodeAt(i).rootViewNode, null)
 
         if (usernames.isEmpty()) guessedUsername?.let { usernames += it }
+        // One site only: the one asking for the password. Boxes of other frames are left alone.
+        fun domainOf(id: AutofillId) = (frames[id] ?: firstFrame)?.domain
+        val lead = passwords.firstOrNull()?.first ?: usernames.firstOrNull()?.first ?: otps.firstOrNull()
+        val page = if (lead == null) firstFrame else frames[lead] ?: firstFrame
+        passwords.removeAll { domainOf(it.first) != page?.domain }
+        usernames.removeAll { domainOf(it.first) != page?.domain }
+        otps.removeAll { domainOf(it) != page?.domain }
         val boxes = passwords.take(3)
         val isNew = FieldClassifier.newPasswordBoxes(boxes.map { it.third })
         val newBoxes = boxes.filterIndexed { i, _ -> isNew[i] }
         val savedBoxes = boxes.filterIndexed { i, _ -> !isNew[i] }
         return ParsedForm(
             packageName = structure.activityComponent?.packageName.orEmpty(),
-            webDomain = webDomain?.lowercase()?.removePrefix("www."),
+            webDomain = page?.domain,
+            webScheme = page?.scheme,
             usernameIds = usernames.map { it.first }.take(2),
             passwordIds = savedBoxes.ifEmpty { newBoxes }.map { it.first },
             newPasswordIds = newBoxes.map { it.first },

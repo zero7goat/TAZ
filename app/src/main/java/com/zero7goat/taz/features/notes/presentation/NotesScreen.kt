@@ -1,14 +1,12 @@
 package com.zero7goat.taz.features.notes.presentation
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,8 +27,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +55,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.zero7goat.taz.core.ui.SortViewSheet
+import com.zero7goat.taz.core.ui.SegmentRow
+import com.zero7goat.taz.core.ui.Segment
+import com.zero7goat.taz.core.ui.PanelSwitch
+import com.zero7goat.taz.core.ui.LayoutSegments
+import com.zero7goat.taz.core.ui.GroupLabel
+import com.zero7goat.taz.core.ui.CardLine
+import com.zero7goat.taz.core.ui.CardGroup
 import com.zero7goat.taz.core.tags.Tag
 import com.zero7goat.taz.core.settings.ItemSort
 import com.zero7goat.taz.core.settings.ListPage
@@ -77,7 +81,6 @@ import com.zero7goat.taz.core.ui.FolderDialogs
 import com.zero7goat.taz.core.ui.FolderPickerSheet
 import com.zero7goat.taz.core.ui.LocalSnackbar
 import com.zero7goat.taz.core.ui.NewButton
-import com.zero7goat.taz.core.ui.PageOptionsSheet
 import com.zero7goat.taz.core.ui.PageContent
 import com.zero7goat.taz.core.ui.PageRow
 import com.zero7goat.taz.core.ui.PageSearch
@@ -94,12 +97,6 @@ import com.zero7goat.taz.core.ui.RowStatusIcon
 import com.zero7goat.taz.core.ui.SelectionAction
 import com.zero7goat.taz.core.ui.SelectionBottomBar
 import com.zero7goat.taz.core.ui.SelectionMark
-import com.zero7goat.taz.core.ui.SheetChoice
-import com.zero7goat.taz.core.ui.SheetDivider
-import com.zero7goat.taz.core.ui.SheetDone
-import com.zero7goat.taz.core.ui.SheetLabel
-import com.zero7goat.taz.core.ui.SheetLayoutChoice
-import com.zero7goat.taz.core.ui.SheetSwitch
 import com.zero7goat.taz.core.ui.TagChipLine
 import com.zero7goat.taz.core.ui.TazIcons
 import com.zero7goat.taz.core.ui.folderStrip
@@ -257,8 +254,8 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier, onO
                             !state.isBrowsing -> EmptyState(
                                 icon = TazIcons.Search,
                                 title = "No matching notes",
-                                message = "Try other words, or turn off the Favorites filter.",
-                                actionLabel = "Clear search",
+                                message = if (searchState.text.isEmpty()) "Nothing here fits the filters." else "Try other words, or turn off the Favorites filter.",
+                                actionLabel = if (searchState.text.isEmpty()) "Turn off filters" else "Clear search",
                                 onAction = { searchState.replaceAllText(""); viewModel.setFavoritesOnly(false); viewModel.setArchiveOnly(false) }
                             )
                             state.currentFolder != null -> EmptyState(
@@ -419,24 +416,22 @@ fun NotesScreen(onOpenNote: (String) -> Unit, modifier: Modifier = Modifier, onO
     }
 
     if (showOptions) {
-        PageOptionsSheet(onDismiss = { showOptions = false }) {
-            SheetLabel("Show")
-            SheetSwitch("Favorites only", state.favoritesOnly, viewModel::setFavoritesOnly, icon = TazIcons.Star)
-            SheetSwitch(
-                if (state.archivedCount > 0) "Archived notes (${state.archivedCount})" else "Archived notes",
-                state.archiveOnly,
-                viewModel::setArchiveOnly,
-                icon = TazIcons.Archive
-            )
-            SheetSwitch("Tags in the list", options.showTags, { on -> scope.launch { viewPrefs.setShowTags(ListPage.NOTES, on) } }, icon = TazIcons.Tag)
-            SheetDivider()
-            SheetLabel("Sort by")
-            ItemSort.entries.forEach { option ->
-                SheetChoice(option.label, option == sort) { scope.launch { viewPrefs.setSort(ListPage.NOTES, option.key) } }
+        SortViewSheet(
+            onDismiss = { showOptions = false },
+            onReset = if (state.favoritesOnly || state.archiveOnly) { { viewModel.setFavoritesOnly(false); viewModel.setArchiveOnly(false) } } else null
+        ) {
+            GroupLabel("View")
+            LayoutSegments(options.grid) { grid -> scope.launch { viewPrefs.setGrid(ListPage.NOTES, grid) } }
+            GroupLabel("Sort by")
+            SegmentRow(ItemSort.entries.map { Segment(it, it.short) }, sort) { scope.launch { viewPrefs.setSort(ListPage.NOTES, it.key) } }
+            GroupLabel("Show")
+            CardGroup {
+                PanelSwitch("Only favorites", state.favoritesOnly, viewModel::setFavoritesOnly)
+                CardLine()
+                PanelSwitch(if (state.archivedCount > 0) "Only archived (${state.archivedCount})" else "Only archived", state.archiveOnly, viewModel::setArchiveOnly)
+                CardLine()
+                PanelSwitch("Tags under each note", options.showTags) { on -> scope.launch { viewPrefs.setShowTags(ListPage.NOTES, on) } }
             }
-            SheetDivider()
-            SheetLayoutChoice(options.grid) { grid -> scope.launch { viewPrefs.setGrid(ListPage.NOTES, grid) } }
-            SheetDone(onClick = { showOptions = false })
         }
     }
 }

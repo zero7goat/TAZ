@@ -22,10 +22,10 @@ private val Context.viewPreferences: DataStore<Preferences> by preferencesDataSt
 enum class ListPage(val key: String) { NOTES("notes"), PASSWORDS("passwords"), FILES("files") }
 
 /** Order of notes and logins. Files have their own, richer sort (FileSort). [key] is stored. */
-enum class ItemSort(val key: String, val label: String) {
-    RECENT("recent", "Recently changed"),
-    NAME("name", "Name"),
-    CREATED("created", "Date created");
+enum class ItemSort(val key: String, val label: String, val short: String) {
+    RECENT("recent", "Recently changed", "Edited"),
+    NAME("name", "Name", "Name"),
+    CREATED("created", "Date created", "Created");
 
     companion object {
         fun fromKey(key: String?, fallback: ItemSort) = entries.firstOrNull { it.key == key } ?: fallback

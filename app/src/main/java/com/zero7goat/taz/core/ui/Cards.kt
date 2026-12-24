@@ -207,15 +207,23 @@ fun CardRow(
     }
 }
 
-/** The rounded square with an icon at the start of a row. */
+/** The rounded square with an icon at the start of a row. [accent] fills it with the chosen colour or gradient. */
 @Composable
-fun IconBadge(icon: ImageVector, size: Dp = 38.dp, container: Color? = null, tint: Color? = null) {
+fun IconBadge(icon: ImageVector, size: Dp = 38.dp, container: Color? = null, tint: Color? = null, accent: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
+    val brush = if (accent) com.zero7goat.taz.ui.theme.LocalAccentBrush.current else null
+    val shape = RoundedCornerShape(12.dp)
+    val fill = container ?: if (accent) scheme.primaryContainer else scheme.surfaceVariant
     Box(
-        Modifier.size(size).background(container ?: scheme.surfaceVariant, RoundedCornerShape(12.dp)),
+        Modifier.size(size).then(if (brush != null) Modifier.background(brush, shape) else Modifier.background(fill, shape)),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = tint ?: scheme.onSurfaceVariant)
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = when {
+            brush != null -> Color.White
+            tint != null -> tint
+            accent -> scheme.primary
+            else -> scheme.onSurfaceVariant
+        })
     }
 }
 
